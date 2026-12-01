@@ -754,14 +754,17 @@ function rimpicciolisci(file, fatto) {
    il titolare usa il suo PIN, che resta solo in memoria. */
 var FOGLIO = null;   // { tipo, ... } del foglio aperto
 function pinP() { return localStorage.getItem('dpPinP') || ''; }
-function pinSalvato() { return titolare() ? PIN_T : pinP(); }
-function ricordaPin(pin) { if (titolare()) PIN_T = pin; else localStorage.setItem('dpPinP', pin); }
-function dimenticaPin() { if (titolare()) PIN_T = ''; else localStorage.removeItem('dpPinP'); }
-function nomePin() { return titolare() ? 'PIN del titolare' : 'PIN del personale'; }
+/* Col PIN del titolare dentro un altro reparto si scrive come Titolare, col suo PIN (v6: prima chiedeva il PIN del personale). */
+function conT() { return titolare() || (!!PIN_T && RUOLO !== FISSO); }
+function chiScrive() { return conT() ? '👔 Titolare' : ruolo().chi; }
+function pinSalvato() { return conT() ? PIN_T : pinP(); }
+function ricordaPin(pin) { if (conT()) PIN_T = pin; else localStorage.setItem('dpPinP', pin); }
+function dimenticaPin() { if (conT()) PIN_T = ''; else localStorage.removeItem('dpPinP'); }
+function nomePin() { return conT() ? 'PIN del titolare' : 'PIN del personale'; }
 function campoPin(errore) {
   return '<section class="sez" id="bloccoPin"' + (pinSalvato() && !errore ? ' hidden' : '') + '><div class="etich">' + nomePin() +
     '</div><input class="campo" id="pinP" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" ' +
-    'aria-label="' + nomePin() + '"><p class="piede">' + (titolare() ? 'Resta finché la app è aperta.' :
+    'aria-label="' + nomePin() + '"><p class="piede">' + (conT() ? 'Resta finché la app è aperta.' :
     'Si scrive una volta sola: poi questo telefono se lo ricorda.') + '</p></section>';
 }
 function campoNome() {   // la prima volta che si scrive (solo sul telefono del proprio ruolo)
@@ -993,7 +996,7 @@ function salvaFoglio() {
       setTimeout(function () { if (FOGLIO === f) chiudiFoglio(); disegna(); }, 700);
     });
   });
-  var chi = ruolo().chi, foto = f.foto ? { b64: f.foto.split(',')[1] } : null;
+  var chi = chiScrive(), foto = f.foto ? { b64: f.foto.split(',')[1] } : null;
   var ottimista = !$('bloccoPin') || $('bloccoPin').hidden;   // PIN già salvato sul telefono: non serve aspettare
   function via() { $('salva').disabled = true; esito('Salvo…'); }
   /* Con il PIN già salvato il foglio si chiude subito e la riga compare nella lista (dati provvisori); il server
@@ -1079,8 +1082,8 @@ function tocca(campo, r, k) {
     else { TOCCATE[chiave] = 'err'; if (r2.errore) alert(r2.errore); }
     disegna();
   }).withFailureHandler(function () { INVII--; if (TOCCHI[chiave] === n) TOCCATE[chiave] = 'err'; disegna(); });
-  if (campo === 'visto') chiama.segnaVisto(pin, ruolo().chi, r, k, si);
-  else chiama.segnaArrivo(pin, { chi: ruolo().chi, riga: r, firma: k, campo: campo, si: si });
+  if (campo === 'visto') chiama.segnaVisto(pin, chiScrive(), r, k, si);
+  else chiama.segnaArrivo(pin, { chi: chiScrive(), riga: r, firma: k, campo: campo, si: si });
 }
 
 /* ---------- ruoli: il telefono ha il suo; gli altri reparti solo col PIN del titolare ---------- */
