@@ -368,8 +368,13 @@ function cambiaImp(r, fn) { var x = impRuolo(r); fn(x); IMP.ruoli[r.id] = x; sal
 /* Ruolo fisso: FISSO è il ruolo di questo telefono (scelto la prima volta). RUOLO è la pagina aperta: diversa da FISSO
    solo dopo il PIN del titolare. PIN_T (PIN del titolare) resta solo in memoria: chiudendo la app si richiede. */
 var FISSO = localStorage.getItem('dpRuolo') || '', PIN_T = '', CASSA_T = null;
-var DATI = null, VISTA = '', RUOLO = FISSO, CARICO = false;
 sessionStorage.removeItem('dpPin');   // vecchia versione: il PIN dell'incasso non si tiene più
+/* Codice per reparto (v11): il reparto lo decide il server dal codice (chiSono). Il vecchio PIN del personale (dpPinP,
+   uguale per tutti) non vale più: un telefono del personale senza codice nuovo lo chiede una volta. */
+var PRIMA_V11 = !!FISSO && FISSO !== 'titolare' && !localStorage.getItem('dpCodice');
+localStorage.removeItem('dpPinP');
+if (FISSO !== 'titolare' && !localStorage.getItem('dpCodice')) FISSO = '';
+var DATI = null, VISTA = '', RUOLO = FISSO, CARICO = false;
 var $ = function (id) { return document.getElementById(id); };
 var scuroSistema = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : { matches: false };
 
@@ -563,7 +568,7 @@ function verificaT(pin, ok, ko) {
 }
 
 /* ---------- posta: fatture e mail dei fornitori dalla Gmail del negozio (1 dic 2026) ----------
-   Solo lettura: il server (getPosta) usa il permesso gmail.readonly. Fatture: Titolare e Pagamenti (PIN del personale,
+   Solo lettura: il server (getPosta) usa il permesso gmail.readonly. Fatture: Titolare e Pagamenti (codice di Pagamenti,
    come per scrivere); mail dei fornitori: solo Titolare. Resta in memoria finché la app è aperta; ⟳ rilegge la mail. */
 var POSTA_T = null, POSTA_IN = false, POSTA_ERR = '', POSTA_FRESCO = false, POSTA_CHIEDI = false;
 function schedaPosta(tipo, titolo) {
@@ -654,8 +659,33 @@ function titoloGrande(ico, nome, sotto) {
   return '<div class="titolo">' + (ico ? '<div class="icona">' + ico + '</div>' : '') + '<div><h1>' + esc(nome) +
     '</h1>' + (sotto ? '<p' + (sotto === SOTTO ? ' id="sottoT"' : '') + '>' + esc(sotto) + '</p>' : '') + '</div></div>';
 }
+function pagCodice() {
+  return titoloGrande('', 'Deter Point', PRIMA_V11 ? 'Ogni reparto ha il suo codice' : 'Benvenuto') +
+    sezione('Il tuo codice', '<div class="pin"><input class="campo" id="codice" type="password" inputmode="numeric" ' +
+      'autocomplete="off" maxlength="8" placeholder="Codice" aria-label="Il tuo codice"><button class="capsula" id="entraCodice">Entra</button>' +
+      '<div class="errore" id="erroreCodice" role="status"></div></div>',
+      (PRIMA_V11 ? 'La app è cambiata: scrivi una volta il codice nuovo. ' : '') +
+      'Te lo dà il titolare. Il codice decide il reparto: poi questo telefono si apre sempre lì.');
+}
+function entraCodice() {
+  var c = $('codice').value.trim(); if (!c) return;
+  $('erroreCodice').textContent = 'Controllo…';
+  google.script.run.withSuccessHandler(function (r) {
+    var x = r && r.ok && RUOLI.filter(function (y) { return y.chi === r.chi; })[0];
+    if (!x) { if ($('erroreCodice')) { $('erroreCodice').textContent = r && r.errore || 'Codice sbagliato.'; $('codice').value = ''; } return; }
+    if (x.id === 'titolare') PIN_T = c; else localStorage.setItem('dpCodice', c);
+    FISSO = RUOLO = x.id; PRIMA_V11 = false; localStorage.setItem('dpRuolo', FISSO); vai('ruolo');
+  }).withFailureHandler(function () { if ($('erroreCodice')) $('erroreCodice').textContent = 'Non riesco a collegarmi. Riprova.'; })
+    .chiSono(c);
+}
+function cambiaCodice() {
+  if (!confirm('La app chiederà di nuovo il codice, e il codice deciderà il reparto. Continuare?')) return;
+  localStorage.removeItem('dpCodice'); localStorage.removeItem('dpRuolo');
+  FISSO = RUOLO = ''; PIN_T = ''; CASSA_T = null; POSTA_T = null; POSTA_ERR = ''; vai('');
+}
 function pagRuoli() {
   var f = RUOLI.filter(function (x) { return x.id === FISSO; })[0];
+  if (!f) return pagCodice();
   return titoloGrande('', 'Deter Point', f ? 'Altri reparti' : 'Chi sei?') + sezione('', RUOLI.map(function (r) {
     var c = COLORI[impRuolo(r).col];
     return '<button class="riga" data-ruolo="' + r.id + '"><div class="corpo"><div class="icona picc" style="background:' +
@@ -733,16 +763,11 @@ function pagImp(r) {
         '<div class="sposta"><button data-su="' + i + '" aria-label="Sposta su"' + (i ? '' : ' disabled') + '>↑</button>' +
         '<button data-giu="' + i + '" aria-label="Sposta giù"' + (i < n - 1 ? '' : ' disabled') + '>↓</button></div></div></div>';
     }).join(''), 'Le schede spente non compaiono. Con ↑ ↓ cambi l\'ordine.') +
-    (r.id === FISSO && FISSO === 'titolare' ? sezione('Questo telefono', riga('Si apre sempre in ' + r.nome, 'Per vedere gli altri reparti: «‹ Ruoli» in alto.', '')) :
-     r.id === FISSO ? sezione('', '<button class="riga" id="cambiaRuolo"><div class="corpo"><div class="testo"><div class="nome" ' +
-      'style="color:var(--acc)">Cambia ruolo…</div></div></div></button>', 'Serve il PIN del titolare.').replace('<h2 class="sez-t"></h2>', '') :
-      PIN_T ? sezione('Questo telefono', '<button class="riga" id="fissa"><div class="corpo"><div class="testo"><div class="nome" ' +
-        'style="color:var(--acc)">Usa sempre ' + esc(r.nome) + ' su questo telefono</div></div></div></button>',
-        'Da ora si aprirà qui. Adesso apre ' + esc((RUOLI.filter(function (x) { return x.id === FISSO; })[0] || {}).nome || '—') + '.') : '') +
-    (r.id !== 'titolare' ? sezione('PIN del personale', pinP() ?
-      '<button class="riga" id="dimenticaPin"><div class="corpo rossa">Dimentica il PIN su questo telefono</div></button>' :
-      riga('Non salvato', 'Lo chiede la app la prima volta che scrivi.', ''),
-      'Serve per scrivere nel foglio dalla app. Su un telefono non tuo, dimenticalo.') : '') +
+    (r.id === FISSO ? sezione('Questo telefono', (FISSO === 'titolare' ?
+      riga('Si apre sempre in ' + r.nome, 'Per vedere gli altri reparti: «‹ Ruoli» in alto.', '') : '') +
+      '<button class="riga" id="cambiaCodice"><div class="corpo"><div class="testo"><div class="nome" ' +
+      'style="color:var(--acc)">Cambia codice…</div></div></div></button>',
+      'Il reparto lo decide il codice. Su un telefono non tuo, usalo per toglierlo.') : '') +
     sezione('', '<button class="riga" id="ripristina"><div class="corpo rossa">Ripristina ' + esc(r.nome) + '…</div></button>',
       'Rimette colore e schede di ' + r.nome + ' come all\'inizio.').replace('<h2 class="sez-t"></h2>', '');
 }
@@ -847,22 +872,22 @@ function rimpicciolisci(file, fatto) {
 }
 
 /* ---------- scrivere: foglio a comparsa dal basso ----------
-   PIN: il personale usa il PIN del personale (chiesto la prima volta, poi resta su questo telefono, ⚙︎ per dimenticarlo);
+   PIN: il personale usa il codice del suo reparto (v11, chiesto al primo avvio, poi resta su questo telefono, ⚙︎ Cambia codice);
    il titolare usa il suo PIN, che resta solo in memoria. */
 var FOGLIO = null;   // { tipo, ... } del foglio aperto
-function pinP() { return localStorage.getItem('dpPinP') || ''; }
+function pinP() { return localStorage.getItem('dpCodice') || ''; }
 /* Col PIN del titolare dentro un altro reparto si scrive come Titolare, col suo PIN (v6: prima chiedeva il PIN del personale). */
 function conT() { return titolare() || (!!PIN_T && RUOLO !== FISSO); }
 function chiScrive() { return conT() ? '👔 Titolare' : ruolo().chi; }
 function pinSalvato() { return conT() ? PIN_T : pinP(); }
-function ricordaPin(pin) { if (conT()) PIN_T = pin; else localStorage.setItem('dpPinP', pin); }
-function dimenticaPin() { if (conT()) PIN_T = ''; else localStorage.removeItem('dpPinP'); }
-function nomePin() { return conT() ? 'PIN del titolare' : 'PIN del personale'; }
+function ricordaPin(pin) { if (conT()) PIN_T = pin; else localStorage.setItem('dpCodice', pin); }
+function dimenticaPin() { if (conT()) PIN_T = ''; else localStorage.removeItem('dpCodice'); }
+function nomePin() { return conT() ? 'PIN del titolare' : 'Codice di ' + ruolo().nome; }
 function campoPin(errore) {
   return '<section class="sez" id="bloccoPin"' + (pinSalvato() && !errore ? ' hidden' : '') + '><div class="etich">' + nomePin() +
-    '</div><input class="campo" id="pinP" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" ' +
+    '</div><input class="campo" id="pinP" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="' + (conT() ? 'PIN' : 'Codice') + '" ' +
     'aria-label="' + nomePin() + '"><p class="piede">' + (conT() ? 'Resta finché la app è aperta.' :
-    'Si scrive una volta sola: poi questo telefono se lo ricorda.') + '</p></section>';
+    'Quello che ti ha dato il titolare: poi questo telefono se lo ricorda.') + '</p></section>';
 }
 function campoNome() {   // la prima volta che si scrive (solo sul telefono del proprio ruolo)
   if (RUOLO !== FISSO || IO.n) return '';
@@ -1015,22 +1040,12 @@ function foglioScorta(r, k) {
     righeScelta(ORDINE.slice(1), '', 'ordine') + '</div></section>' + piedeFoglio('Salva'));
 }
 
-/* Primo avvio: «questo telefono è di…». Il titolare deve scrivere il suo PIN. */
-function foglioScegli(id) {
-  var r = RUOLI.filter(function (x) { return x.id === id; })[0];
-  FOGLIO = { tipo: 'scegli', id: id };
-  apriFoglio('Questo telefono', riassunto(r.ico + ' ' + r.nome, esc(r.cosa)) +
-    (id === 'titolare' ? campo('PIN del titolare', '<input class="campo" id="pinT" type="password" inputmode="numeric" ' +
-      'autocomplete="off" maxlength="8" placeholder="PIN" aria-label="PIN del titolare">') : '') +
-    '<p class="piede">Da ora questo telefono si apre sempre in ' + esc(r.nome) + '. Per cambiare servirà il PIN del titolare.</p>' +
-    piedeFoglio('Usa ' + esc(r.nome)));
-}
 /* PIN del titolare per vedere gli altri reparti o cambiare ruolo. */
 function foglioPinT(poi) {
   FOGLIO = { tipo: 'pinT', poi: poi };
   apriFoglio('PIN del titolare', campo('PIN del titolare', '<input class="campo" id="pinT" type="password" inputmode="numeric" ' +
     'autocomplete="off" maxlength="8" placeholder="PIN" aria-label="PIN del titolare">',
-    'Serve per vedere gli altri reparti o cambiare il ruolo di questo telefono.') + piedeFoglio('Continua'));
+    'Serve per vedere gli altri reparti.') + piedeFoglio('Continua'));
   setTimeout(function () { if ($('pinT')) $('pinT').focus(); }, 300);
 }
 
@@ -1060,12 +1075,11 @@ function dopoScrittura(r, pin, fatto, riprova) {
   if (fatto) fatto();
   return true;
 }
-/* Fogli che non scrivono nel foglio Google: scelta del ruolo e PIN del titolare. */
+/* Foglio che non scrive nel foglio Google: PIN del titolare. */
 function salvaAccesso(f) {
   var pin = $('pinT') ? $('pinT').value.trim() : '';
   function fatto() {
-    if (f.tipo === 'scegli') { FISSO = RUOLO = f.id; localStorage.setItem('dpRuolo', FISSO); chiudiFoglio(); vai('ruolo'); }
-    else { chiudiFoglio(); if (f.poi) f.poi(); }
+    chiudiFoglio(); if (f.poi) f.poi();
   }
   if (!$('pinT')) return fatto();
   if (!pin) { esito('Scrivi il PIN del titolare.', 'ko'); $('pinT').focus(); return; }
@@ -1075,9 +1089,9 @@ function salvaAccesso(f) {
 }
 function salvaFoglio() {
   var f = FOGLIO; if (!f || ($('salva') && $('salva').disabled)) return;
-  if (f.tipo === 'scegli' || f.tipo === 'pinT') return salvaAccesso(f);
+  if (f.tipo === 'pinT') return salvaAccesso(f);
   var pin = pinDalCampo();
-  if (!pin) { $('bloccoPin').hidden = false; $('pinP').focus(); esito('Scrivi il ' + nomePin() + '.', 'ko'); return; }
+  if (!pin) { $('bloccoPin').hidden = false; $('pinP').focus(); esito(conT() ? 'Scrivi il PIN del titolare.' : 'Scrivi il codice.', 'ko'); return; }
   if (f.tipo === 'pin') { ricordaPin(pin); chiudiFoglio(); if (f.poi) f.poi(); return; }
   if ($('nomeIo')) {
     var nIo = pulisciNome($('nomeIo').value);
@@ -1204,7 +1218,7 @@ document.addEventListener('click', function (e) {
   var t = e.target.closest('button,#zoom,#velo,[data-arrivo],[data-scorta],[data-mail]'); if (!t) return;
   var r = ruolo(), d = t.dataset;
   if (t.id === 'velo') { if (e.target === t) chiudiFoglio(); return; }   // tocco fuori dal foglio = Annulla
-  if (d.ruolo) { if (!FISSO) foglioScegli(d.ruolo); else { RUOLO = d.ruolo; vai('ruolo'); } }
+  if (d.ruolo) { RUOLO = d.ruolo; vai('ruolo'); }
   else if (d.ioCol) {   // pallino del colore: nel foglio solo la scelta, in Impostazioni si salva subito
     [].forEach.call(t.parentNode.children, function (b) { b.classList.toggle('scelto', b === t); b.setAttribute('aria-pressed', b === t); });
     if (!t.closest('#bloccoNome')) { IO.c = d.ioCol; salvaIo(); }
@@ -1227,14 +1241,13 @@ document.addEventListener('click', function (e) {
   else if (d.ordine) { FOGLIO.ordine = d.ordine; $('ordini').innerHTML = righeScelta(ORDINE.slice(1), d.ordine, 'ordine'); }
   else if (t.id === 'prendiFoto') { $('fileFoto').click(); }
   else if (t.id === 'togliFoto') { FOGLIO.foto = ''; mostraFoto(); }
-  else if (t.id === 'dimenticaPin') { localStorage.removeItem('dpPinP'); disegna(); }
   else if (t.id === 'zoom') { $('zoom').hidden = true; }
   else if (t.id === 'indietro') { indietro(); }
   else if (t.id === 'aggiorna') { if (!CARICO) carica(true); }
   else if (t.id === 'impostazioni') { vai('imp'); }
   else if (t.id === 'entra') { entraTitolare(); }
-  else if (t.id === 'cambiaRuolo') { var apri = function () { RUOLO = ''; vai(''); }; if (PIN_T) apri(); else foglioPinT(apri); }
-  else if (t.id === 'fissa') { FISSO = RUOLO; localStorage.setItem('dpRuolo', FISSO); disegna(); }
+  else if (t.id === 'cambiaCodice') { cambiaCodice(); }
+  else if (t.id === 'entraCodice') { entraCodice(); }
   else if (t.id === 'vediIncasso') { var p = $('pin').value.trim(); if (p) chiediIncasso(p); }
   else if (d.colore) { cambiaImp(r, function (x) { x.col = d.colore; }); disegna(); }
   else if (d.testo) { IMP.testo = d.testo; salvaImp(); disegna(); }
@@ -1266,6 +1279,7 @@ document.addEventListener('keydown', function (e) {
   var id = e.target.id;
   if (e.key === 'Enter' && id === 'pin') $('vediIncasso').click();
   else if (e.key === 'Enter' && id === 'pinEntra') entraTitolare();
+  else if (e.key === 'Enter' && id === 'codice') entraCodice();
   else if (e.key === 'Enter' && id === 'pinPosta') $('vediPosta').click();
   else if (e.key === 'Enter' && FOGLIO && e.target.tagName === 'INPUT') {
     e.preventDefault();
