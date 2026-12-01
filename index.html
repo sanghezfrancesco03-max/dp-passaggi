@@ -88,6 +88,14 @@
   .tess.fatto b { color: var(--ok); }
   .tess:active { background: var(--premuto); }
   .sez { scroll-margin-top: 70px; }
+  /* persona (v4): iconcina tonda con iniziale e colore scelto */
+  .io { display: inline-grid; place-items: center; flex: none; width: 1.35em; height: 1.35em; margin-right: 4px;
+        border-radius: 50%; color: #fff; background: var(--pl); font-size: .78em; font-weight: 700; vertical-align: -.25em; }
+  [data-tema="scuro"] .io { color: #000; background: var(--pd); }
+  .titolo .persona { display: flex; align-items: center; gap: 2px; }
+  .colori.picc { grid-template-columns: repeat(6, 1fr); gap: 10px; padding: 12px 4px 0; }
+  .colori.picc .colore { max-width: 40px; }
+  .colori.picc .colore.scelto::after { font-size: 17px; }
   .sez.vuota { margin-bottom: 18px; }
   .sez.vuota .sez-t { color: var(--ink2); font-size: 1rem; font-weight: 600; margin-bottom: 0; }
   .sez.vuota .niente { margin-left: auto; color: var(--ok); font-size: .88rem; }
@@ -323,6 +331,24 @@ function impRuolo(r) {
   Object.keys(SCHEDE).forEach(function (id) { if (ci.indexOf(id) < 0) lista.push([id, 0]); });
   return { col: COLORI[x.col] ? x.col : r.col, schede: lista };
 }
+/* Nome della persona (v4): solo su questo telefono (dpNome), per riconoscersi in alto. Nel foglio resta il ruolo
+   (la colonna «Chi» ha un menu a tendina con i soli ruoli: scelta dell'utente, 1 dic 2026). */
+var COL_IO = ['arancio', 'rosso', 'viola', 'blu', 'verde', 'marrone'];
+var IO = (function () { try { return JSON.parse(localStorage.getItem('dpNome')) || {}; } catch (e) { return {}; } })();
+function salvaIo() { localStorage.setItem('dpNome', JSON.stringify(IO)); }
+function pulisciNome(n) { return String(n || '').replace(/[^\p{L}\p{N} '.-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 20); }
+function mioNome() { return RUOLO === FISSO && IO.n ? IO : null; }   // col PIN del titolare su un altro telefono: niente nome
+function bollino(n, c) {
+  var k = COLORI[c] || COLORI.arancio;
+  return '<span class="io" style="--pl:' + k.l + ';--pd:' + k.d + '" aria-hidden="true">' + esc(String(n).charAt(0).toUpperCase()) + '</span>';
+}
+function pallini(scelto, dove) {
+  return '<div class="colori' + (dove ? ' picc' : '') + '">' + COL_IO.map(function (p) {
+    var c = COLORI[p];
+    return '<button type="button" class="colore' + (p === scelto ? ' scelto' : '') + '" style="--c:' + c.l + '" data-io-col="' + p +
+      '" aria-label="' + c.nome + '" aria-pressed="' + (p === scelto) + '"></button>';
+  }).join('') + '</div>';
+}
 function cambiaImp(r, fn) { var x = impRuolo(r); fn(x); IMP.ruoli[r.id] = x; salvaImp(); }
 
 /* Ruolo fisso: FISSO è il ruolo di questo telefono (scelto la prima volta). RUOLO è la pagina aperta: diversa da FISSO
@@ -524,6 +550,10 @@ function verificaT(pin, ok, ko) {
 
 /* ---------- schermate ---------- */
 function titoloGrande(ico, nome, sotto) {
+  var io = mioNome();
+  if (io && sotto === SOTTO && VISTA === 'ruolo') return '<div class="titolo">' + (ico ? '<div class="icona">' + ico + '</div>' : '') +
+    '<div><h1>' + esc(nome) + '</h1><p class="persona">' + bollino(io.n, io.c) + esc(io.n) + ' · <span id="sottoT">' + esc(sotto) +
+    '</span></p></div></div>';
   return '<div class="titolo">' + (ico ? '<div class="icona">' + ico + '</div>' : '') + '<div><h1>' + esc(nome) +
     '</h1>' + (sotto ? '<p' + (sotto === SOTTO ? ' id="sottoT"' : '') + '>' + esc(sotto) + '</p>' : '') + '</div></div>';
 }
@@ -586,6 +616,9 @@ function segmenti(nome, valori, scelto) {
 function pagImp(r) {
   var x = impRuolo(r), n = x.schede.length;
   return titoloGrande(r.ico, 'Impostazioni', r.nome) +
+    (r.id === FISSO ? sezione('Il tuo nome', '<div class="pin"><input class="campo" id="nomeImp" maxlength="20" autocomplete="given-name" ' +
+      'placeholder="Nome" aria-label="Il tuo nome" value="' + esc(IO.n || '') + '">' + pallini(IO.c || 'arancio', 1) + '</div>',
+      'Si vede solo su questo telefono, in alto. Nel foglio resta il ruolo.') : '') +
     sezione('Colore di ' + r.nome, '<div class="colori">' + Object.keys(COLORI).map(function (k) {
       var c = COLORI[k];
       return '<button class="colore' + (k === x.col ? ' scelto' : '') + '" style="--c:' + c.l + '" data-colore="' + k +
@@ -726,6 +759,12 @@ function campoPin(errore) {
     'aria-label="' + nomePin() + '"><p class="piede">' + (titolare() ? 'Resta finché la app è aperta.' :
     'Si scrive una volta sola: poi questo telefono se lo ricorda.') + '</p></section>';
 }
+function campoNome() {   // la prima volta che si scrive (solo sul telefono del proprio ruolo)
+  if (RUOLO !== FISSO || IO.n) return '';
+  return '<section class="sez" id="bloccoNome"><div class="etich">Come ti chiami?</div><input class="campo" id="nomeIo" ' +
+    'maxlength="20" autocomplete="given-name" placeholder="Nome" aria-label="Il tuo nome">' + pallini(IO.c || 'arancio', 1) +
+    '<p class="piede">Così ti riconosci in alto nella app. Si cambia da ⚙︎.</p></section>';
+}
 function piedeFoglio(etichetta) {
   return '<button class="capsula" id="salva">' + etichetta + '</button><div class="esito" id="esito" role="status"></div>';
 }
@@ -762,7 +801,7 @@ function foglioMancanza() {
   var nomi = {};
   (DATI ? DATI.mancanze : []).forEach(function (m) { nomi[m.prodotto] = 1; });
   (DATI && DATI.nomi || []).forEach(function (n) { nomi[n] = 1; });
-  apriFoglio('Nuova mancanza', campoPin() +
+  apriFoglio('Nuova mancanza', campoNome() + campoPin() +
     campo('Prodotto chiesto (con la marca)', '<input class="scritto" id="prodotto" list="giaScritti" autocomplete="off" ' +
       'maxlength="120" enterkeyhint="done" placeholder="es. Dixan liquido 40 lavaggi" aria-label="Prodotto">' +
       suggerimenti('giaScritti', nomi)) +
@@ -784,7 +823,7 @@ function foglioFinito() {
   var nomi = {};
   (DATI ? DATI.sottoscorta.concat(DATI.mancanze) : []).forEach(function (m) { nomi[m.prodotto] = 1; });
   (DATI && DATI.nomi || []).forEach(function (n) { nomi[n] = 1; });
-  apriFoglio('Prodotto finito', campoPin() +
+  apriFoglio('Prodotto finito', campoNome() + campoPin() +
     campo('Prodotto (con la marca)', '<input class="scritto" id="prodotto" list="giaScritti" autocomplete="off" ' +
       'maxlength="120" enterkeyhint="next" placeholder="es. Scottex carta cucina 4 rotoli" aria-label="Prodotto">' +
       suggerimenti('giaScritti', nomi)) +
@@ -798,7 +837,7 @@ function foglioOrdine() {
   FOGLIO = { tipo: 'ordine', id: nuovoId() };
   var nomi = {};
   (DATI ? DATI.arrivi : []).forEach(function (a) { if (a.fornitore) nomi[a.fornitore] = 1; });
-  apriFoglio('Nuovo ordine', campoPin() +
+  apriFoglio('Nuovo ordine', campoNome() + campoPin() +
     campo('Fornitore', '<input class="scritto" id="fornitore" list="fornitori" autocomplete="off" maxlength="80" ' +
       'enterkeyhint="next" placeholder="es. Rossi srl" aria-label="Fornitore">' + suggerimenti('fornitori', nomi)) +
     campo('Cosa hai ordinato', '<input class="scritto" id="cosa" autocomplete="off" maxlength="160" enterkeyhint="next" ' +
@@ -810,7 +849,7 @@ function foglioOrdine() {
 /* «＋ Incasso» (Cassa): uno per giorno; un giorno già scritto non si riscrive (lo corregge il titolare nel foglio). */
 function foglioIncasso() {
   FOGLIO = { tipo: 'incasso', giorno: DATI.oggi, id: nuovoId() };
-  apriFoglio('Incasso della sera', campoPin() +
+  apriFoglio('Incasso della sera', campoNome() + campoPin() +
     campo('Giorno', '<div id="giorni">' + segmentiGiorno() + '</div>') +
     campo('Incasso', '<input class="scritto" id="euro" inputmode="decimal" autocomplete="off" maxlength="10" enterkeyhint="next" ' +
       'placeholder="es. 1768,50" aria-label="Incasso in euro">', 'In euro, con la virgola per i centesimi.') +
@@ -935,6 +974,12 @@ function salvaFoglio() {
   var pin = pinDalCampo();
   if (!pin) { $('bloccoPin').hidden = false; $('pinP').focus(); esito('Scrivi il ' + nomePin() + '.', 'ko'); return; }
   if (f.tipo === 'pin') { ricordaPin(pin); chiudiFoglio(); if (f.poi) f.poi(); return; }
+  if ($('nomeIo')) {
+    var nIo = pulisciNome($('nomeIo').value);
+    if (!nIo) { $('nomeIo').focus(); esito('Scrivi il tuo nome.', 'ko'); return; }
+    var sc = $('bloccoNome').querySelector('.scelto');
+    IO = { n: nIo, c: sc ? sc.getAttribute('data-io-col') : 'arancio' }; salvaIo();
+  }
   var chiama = google.script.run.withFailureHandler(function () {
     esito('Non riesco a collegarmi. Controlla internet e riprova.', 'ko'); $('salva').disabled = false;
   }).withSuccessHandler(function (r) {
@@ -1055,6 +1100,10 @@ document.addEventListener('click', function (e) {
   var r = ruolo(), d = t.dataset;
   if (t.id === 'velo') { if (e.target === t) chiudiFoglio(); return; }   // tocco fuori dal foglio = Annulla
   if (d.ruolo) { if (!FISSO) foglioScegli(d.ruolo); else { RUOLO = d.ruolo; vai('ruolo'); } }
+  else if (d.ioCol) {   // pallino del colore: nel foglio solo la scelta, in Impostazioni si salva subito
+    [].forEach.call(t.parentNode.children, function (b) { b.classList.toggle('scelto', b === t); b.setAttribute('aria-pressed', b === t); });
+    if (!t.closest('#bloccoNome')) { IO.c = d.ioCol; salvaIo(); }
+  }
   else if (d.vai) { var z = $(d.vai); if (z) z.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   else if (d.foto) { apriZoom(d.foto); }
   else if (d.fid) { apriZoom(MINI[d.fid], d.fid); }
@@ -1098,6 +1147,7 @@ document.addEventListener('change', function (e) {
     e.target.value = '';
     return;
   }
+  if (e.target.id === 'nomeImp') { var n = pulisciNome(e.target.value); if (n) IO.n = n; else delete IO.n; salvaIo(); e.target.value = n; return; }
   var id = e.target.dataset && e.target.dataset.accendi; if (!id) return;
   cambiaImp(ruolo(), function (x) { x.schede.forEach(function (s) { if (s[0] === id) s[1] = e.target.checked ? 1 : 0; }); });
   disegna();
