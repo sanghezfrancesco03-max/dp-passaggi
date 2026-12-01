@@ -1,6 +1,6 @@
 {
-  "name": "Passaggi · Deter Point",
-  "short_name": "Passaggi",
+  "name": "Deter tools",
+  "short_name": "Deter tools",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
