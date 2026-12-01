@@ -79,6 +79,9 @@
                   font-size: .88rem; font-weight: 600; color: var(--ink2); background: var(--campo); }  /* grigi (v4) */
   .gruppo { overflow: hidden; border-radius: var(--r3); background: var(--card); }
   .piede { margin: 8px 16px 0; color: var(--ink2); font-size: .88rem; line-height: 1.35; }
+  .sez.vuota { margin-bottom: 18px; }
+  .sez.vuota .sez-t { color: var(--ink2); font-size: 1rem; font-weight: 600; margin-bottom: 0; }
+  .sez.vuota .niente { margin-left: auto; color: var(--ok); font-size: .88rem; }
 
   .riga { display: flex; align-items: center; min-height: 48px; padding-left: 16px; }
   .riga + .riga .corpo { border-top: .5px solid var(--sep); }
@@ -355,14 +358,18 @@ function perData(a, b) { return String(b.data).localeCompare(String(a.data)); }
 var FRECCIA = '<svg class="freccia" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 /* ---------- pezzi di pagina ---------- */
+/* v4: le schede delle liste non hanno più note sotto (troppo testo, vedi scheda); ogni sezione ha un id per i riquadri «in breve». */
+function idSez(titolo) { return 'sz-' + String(titolo).toLowerCase().replace(/[^a-z]+/g, '-'); }
 function sezione(titolo, gruppo, nota, conta, id) {
+  if (!id && titolo) id = idSez(titolo);
   return '<section class="sez"' + (id ? ' id="' + id + '"' : '') + '><h2 class="sez-t">' + esc(titolo) +
     (conta == null ? '' : '<span class="conta' + (conta ? '' : ' zero') + '">' + conta + '</span>') + '</h2>' +
     '<div class="gruppo">' + gruppo + '</div>' + (nota ? '<p class="piede">' + esc(nota) + '</p>' : '') + '</section>';
 }
-function scheda(titolo, righe, vuoto, nota) {
-  return sezione(titolo, righe.length ? righe.join('') :
-    '<div class="riga vuoto"><div class="corpo"><span class="spunta">✓</span>' + esc(vuoto) + '</div></div>', nota, righe.length);
+function scheda(titolo, righe) {   // vuota: solo il titolo con «✓ niente», senza riquadro
+  if (!righe.length) return '<section class="sez vuota" id="' + idSez(titolo) + '"><h2 class="sez-t">' + esc(titolo) +
+    '<span class="niente">✓ niente</span></h2></section>';
+  return sezione(titolo, righe.join(''), '', righe.length);
 }
 function riga(nome, sotto, destra, foto, extra, tocca) {
   return '<div class="riga' + (tocca ? ' premibile" role="button" tabindex="0" ' + tocca : '"') + '><div class="corpo">' +
@@ -397,7 +404,7 @@ function piuChiesti(titolo, gg) {
   var lista = Object.keys(gruppi).map(function (k) { return gruppi[k]; })
     .sort(function (a, b) { return b.volte - a.volte || b.ultima.localeCompare(a.ultima); }).slice(0, 15);
   return scheda(titolo, lista.map(function (g) {
-    return riga(g.nome, 'ultima volta ' + quando(g.ultima), '×' + g.volte, g.foto);
+    return riga(g.nome, quando(g.ultima), '×' + g.volte, g.foto);
   }), 'Nessuna mancanza negli ultimi ' + gg + ' giorni', 'Ultimi ' + gg + ' giorni, dal più chiesto.');
 }
 function mancanzeDaVedere(titolo, nota) {
@@ -424,7 +431,7 @@ function mancanzeOggi(titolo) {
 function daOrdinare(titolo, nota) {
   var l = DATI.sottoscorta.filter(function (s) { return /Da ordinare/.test(s.ordine) || !s.ordine; }).sort(perData);
   return scheda(titolo, l.map(function (s) {
-    return riga(s.prodotto, 'segnato ' + quando(s.data) + (s.chi ? ' · ' + esc(s.chi) : ''), s.pezzi === '' ? '' : s.pezzi + ' pz',
+    return riga(s.prodotto, quando(s.data) + (s.chi ? ' · ' + esc(s.chi) : ''), s.pezzi === '' ? '' : s.pezzi + ' pz',
       '', '', puo('ordine') && s.r ? 'data-scorta="' + s.r + '" data-k="' + esc(s.k) + '"' : '');
   }), 'Niente da ordinare', nota);
 }
