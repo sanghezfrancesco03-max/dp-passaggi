@@ -79,6 +79,15 @@
                   font-size: .88rem; font-weight: 600; color: var(--ink2); background: var(--campo); }  /* grigi (v4) */
   .gruppo { overflow: hidden; border-radius: var(--r3); background: var(--card); }
   .piede { margin: 8px 16px 0; color: var(--ink2); font-size: .88rem; line-height: 1.35; }
+  /* in breve: 2 riquadri con le cose da fare adesso (v4) */
+  .breve { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 26px; }
+  .tess { display: flex; flex-direction: column; gap: 6px; min-height: 92px; padding: 12px 14px; border: 0;
+          border-radius: var(--r3); color: var(--ink); background: var(--card); text-align: left; }
+  .tess b { font-size: 2.1rem; line-height: 1; font-weight: 700; color: var(--acc); font-variant-numeric: tabular-nums; }
+  .tess span { color: var(--ink2); font-size: .88rem; font-weight: 600; line-height: 1.2; }
+  .tess.fatto b { color: var(--ok); }
+  .tess:active { background: var(--premuto); }
+  .sez { scroll-margin-top: 70px; }
   .sez.vuota { margin-bottom: 18px; }
   .sez.vuota .sez-t { color: var(--ink2); font-size: 1rem; font-weight: 600; margin-bottom: 0; }
   .sez.vuota .niente { margin-left: auto; color: var(--ok); font-size: .88rem; }
@@ -255,7 +264,7 @@ var RUOLI = [
     schede: ['daVedere', 'daControllare', 'inArrivo', 'daOrdinare'],
     titoli: { daOrdinare: ['Già segnati da ordinare', 'Non riscriverli: il titolare li ha già in lista.'] } },
   { id: 'negozio', ico: '🛒', nome: 'Negozio', chi: '🛒 Negozio', scrive: 1, cosa: 'Cosa chiedono i clienti, merce arrivata', col: 'rosso',
-    schede: ['piuChiesti', 'arrivata', 'daOrdinare'],
+    schede: ['arrivata', 'piuChiesti', 'daOrdinare'],
     titoli: { daOrdinare: ['Già segnati come finiti', 'Questi il titolare li sa già.'] } },
   { id: 'cassa', ico: '💶', nome: 'Cassa', chi: '💶 Cassa', scrive: 1, cosa: 'Cosa scrivere stasera', col: 'verde',
     schede: ['promemoria', 'mancanzeOggi', 'piuChiesti'] },
@@ -273,8 +282,7 @@ var SCHEDE = {   // tutte le schede: ogni ruolo può accenderne altre da ⚙️
                    'Tocca un prodotto per segnarlo «🟢 Ordinato». Per l\'arrivo usa «＋ Ordine» in basso.' : '')); } },
   piuChiesti:    { t: 'Più chiesti, non c\'erano', f: function (t, n) { return piuChiesti(t, 7); } },
   arrivata:      { t: 'Merce arrivata (ultimi 7 giorni)', f: function (t, n) { return arrivi(t, function (a) {
-                   return /🟢/.test(a.stato) && (!a.scaffali || TOCCATE['scaffali|' + a.k]) &&
-                     (recente(a.arriva, 7) || (!isData(a.arriva) && recente(a.data, 14))); },
+                   return daScaffale(a) && (!a.scaffali || TOCCATE['scaffali|' + a.k]); },
                    'Niente da portare sugli scaffali', n || (puo('scaffali') ?
                    'Quando è sugli scaffali tocca «Sugli scaffali». Toccato per sbaglio? Toccalo di nuovo.' :
                    'Da portare sugli scaffali.'), null, 'scaffali'); } },
@@ -449,6 +457,7 @@ function perArrivo(a, b) {   // prima le date più vicine, poi quelle scritte a 
   var x = isData(a.arriva) ? a.arriva : '9', y = isData(b.arriva) ? b.arriva : '9';
   return x.localeCompare(y);
 }
+var daScaffale = function (a) { return /🟢/.test(a.stato) && (recente(a.arriva, 7) || (!isData(a.arriva) && recente(a.data, 14))); };
 var problemi = function (a) { return /🔴|Problema/.test(a.stato); };
 var daControllare = function (a) { return /🔵|Arrivato/.test(a.stato); };
 var inViaggio = function (a) { return !a.stato || /🟡/.test(a.stato); };
@@ -529,6 +538,30 @@ function pagRuoli() {
     'Scegli una volta sola: poi questo telefono si apre sempre lì. Per cambiare servirà il PIN del titolare.')
     .replace('<h2 class="sez-t"></h2>', '');
 }
+/* «In breve» (v4): 2 riquadri in cima con quello che il ruolo deve sapere adesso; toccati scorrono alla lista.
+   Ogni riquadro: [numero, cosa, scheda a cui porta]. 0 = ✓ verde. */
+function inBreve(r) {
+  var D = DATI, n = function (l, f) { return l.filter(f).length; };
+  var oggi = n(D.mancanze, function (m) { return m.data === D.oggi; });
+  var prob = n(D.arrivi, problemi);
+  var T = {
+    magazzino: [[n(D.mancanze, function (m) { return recente(m.data, 14) && !/Sì/.test(m.visto); }), 'mancanze da guardare', 'daVedere'],
+                [n(D.arrivi, daControllare), 'arrivi da controllare', 'daControllare']],
+    negozio:   [[n(D.arrivi, function (a) { return daScaffale(a) && !a.scaffali; }), 'da portare sugli scaffali', 'arrivata'],
+                [oggi, "chiesti oggi, non c'erano", 'piuChiesti']],
+    cassa:     [[D.cassaOggi ? 0 : 'Da fare', 'incasso di stasera', 'promemoria'], [oggi, 'mancanze scritte oggi', 'mancanzeOggi']],
+    titolare:  [[n(D.sottoscorta, function (s) { return /Da ordinare/.test(s.ordine) || !s.ordine; }), 'da ordinare', 'daOrdinare'],
+                [prob, 'problemi con le bolle', 'problemi']],
+    pagamenti: [[prob, 'problemi con le bolle', 'problemi'],
+                [n(D.arrivi, function (a) { return !a.fattura && recente(a.data, 28); }), 'fatture da abbinare', 'ordini']]
+  }[r.id];
+  if (!T) return '';
+  return '<div class="breve">' + T.map(function (t) {
+    var tit = ((r.titoli || {})[t[2]] || [SCHEDE[t[2]].t])[0], zero = t[0] === 0;
+    return '<button class="tess' + (zero ? ' fatto' : '') + '" data-vai="' + idSez(tit) + '"><b>' + (zero ? '✓' : esc(t[0])) +
+      '</b><span>' + t[1] + '</span></button>';
+  }).join('') + '</div>';
+}
 function pagRuolo(r) {
   var x = impRuolo(r), sotto = sottotitolo();
   if (r.id === 'titolare' && !PIN_T) return titoloGrande(r.ico, r.nome, '') +
@@ -537,7 +570,7 @@ function pagRuolo(r) {
       '<div class="errore" id="erroreEntra" role="status"></div></div>', 'Si chiede ogni volta che apri la app.');
   if (!DATI) return titoloGrande(r.ico, r.nome, sotto) + '<div class="scheletro"></div><div class="scheletro"></div><div class="scheletro"></div>';
   var accese = x.schede.filter(function (s) { return s[1]; });
-  return titoloGrande(r.ico, r.nome, sotto) + accese.map(function (s) {
+  return titoloGrande(r.ico, r.nome, sotto) + inBreve(r) + accese.map(function (s) {
     var t = (r.titoli || {})[s[0]] || [SCHEDE[s[0]].t, ''];
     return SCHEDE[s[0]].f(t[0], t[1]);
   }).join('') + (accese.length ? '' : sezione('', riga('Nessuna scheda accesa', 'Accendile da Impostazioni, in alto a destra.', ''))
@@ -1022,6 +1055,7 @@ document.addEventListener('click', function (e) {
   var r = ruolo(), d = t.dataset;
   if (t.id === 'velo') { if (e.target === t) chiudiFoglio(); return; }   // tocco fuori dal foglio = Annulla
   if (d.ruolo) { if (!FISSO) foglioScegli(d.ruolo); else { RUOLO = d.ruolo; vai('ruolo'); } }
+  else if (d.vai) { var z = $(d.vai); if (z) z.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   else if (d.foto) { apriZoom(d.foto); }
   else if (d.fid) { apriZoom(MINI[d.fid], d.fid); }
   else if (d.spunta) { tocca(d.spunta, +d.r, d.k); }
