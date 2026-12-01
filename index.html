@@ -270,10 +270,10 @@ var ASPETTO = { auto: 'Automatico', chiaro: 'Chiaro', scuro: 'Scuro' };
 var RUOLI = [
   { id: 'magazzino', ico: '📦', nome: 'Magazzino', chi: '📦 Magazzino', scrive: 1, cosa: 'Mancanze da guardare, merce da controllare', col: 'arancio',
     schede: ['daVedere', 'daControllare', 'inArrivo', 'daOrdinare'],
-    titoli: { daOrdinare: ['Già segnati da ordinare', 'Non riscriverli: il titolare li ha già in lista.'] } },
+    titoli: { daOrdinare: ['Già segnati da ordinare', 'Sono già in lista: non riscriverli.'] } },
   { id: 'negozio', ico: '🛒', nome: 'Negozio', chi: '🛒 Negozio', scrive: 1, cosa: 'Cosa chiedono i clienti, merce arrivata', col: 'rosso',
     schede: ['arrivata', 'piuChiesti', 'daOrdinare'],
-    titoli: { daOrdinare: ['Già segnati come finiti', 'Questi il titolare li sa già.'] } },
+    titoli: { daOrdinare: ['Già segnati come finiti', 'Sono già in lista: non riscriverli.'] } },
   { id: 'cassa', ico: '💶', nome: 'Cassa', chi: '💶 Cassa', scrive: 1, cosa: 'Cosa scrivere stasera', col: 'verde',
     schede: ['promemoria', 'mancanzeOggi', 'piuChiesti'] },
   { id: 'titolare', ico: '👔', nome: 'Titolare', chi: '👔 Titolare', scrive: 1, cosa: 'Da ordinare, problemi, incasso', col: 'indaco',
@@ -323,12 +323,15 @@ function titolare() { return RUOLO === 'titolare'; }
 var IMP = leggiImp();
 function leggiImp() { try { return JSON.parse(localStorage.getItem('dpImp')) || {}; } catch (e) { return {}; } }
 function salvaImp() { localStorage.setItem('dpImp', JSON.stringify(IMP)); }
+/* Schede che interessano solo ad alcuni ruoli (v5): gli altri non le vedono nemmeno in ⚙︎. */
+var SOLO = { incasso: ['titolare'], ordini: ['titolare', 'pagamenti'] };
+function perRuolo(id, r) { return SCHEDE[id] && (!SOLO[id] || SOLO[id].indexOf(r.id) >= 0); }
 function impRuolo(r) {
   var x = (IMP.ruoli = IMP.ruoli || {})[r.id] || {};
-  var lista = (x.schede || []).filter(function (s) { return SCHEDE[s[0]]; });
+  var lista = (x.schede || []).filter(function (s) { return perRuolo(s[0], r); });
   var ci = lista.map(function (s) { return s[0]; });
   r.schede.forEach(function (id) { if (ci.indexOf(id) < 0) { lista.push([id, 1]); ci.push(id); } });
-  Object.keys(SCHEDE).forEach(function (id) { if (ci.indexOf(id) < 0) lista.push([id, 0]); });
+  Object.keys(SCHEDE).forEach(function (id) { if (ci.indexOf(id) < 0 && perRuolo(id, r)) lista.push([id, 0]); });
   return { col: COLORI[x.col] ? x.col : r.col, schede: lista };
 }
 /* Nome della persona (v4): solo su questo telefono (dpNome), per riconoscersi in alto. Nel foglio resta il ruolo
@@ -636,7 +639,9 @@ function pagImp(r) {
         '<div class="sposta"><button data-su="' + i + '" aria-label="Sposta su"' + (i ? '' : ' disabled') + '>↑</button>' +
         '<button data-giu="' + i + '" aria-label="Sposta giù"' + (i < n - 1 ? '' : ' disabled') + '>↓</button></div></div></div>';
     }).join(''), 'Le schede spente non compaiono. Con ↑ ↓ cambi l\'ordine.') +
-    (r.id === FISSO ? sezione('Questo telefono', riga('Si apre sempre in ' + r.nome, 'Per cambiare: «‹ Ruoli» in alto e PIN del titolare.', '')) :
+    (r.id === FISSO && FISSO === 'titolare' ? sezione('Questo telefono', riga('Si apre sempre in ' + r.nome, 'Per vedere gli altri reparti: «‹ Ruoli» in alto.', '')) :
+     r.id === FISSO ? sezione('', '<button class="riga" id="cambiaRuolo"><div class="corpo"><div class="testo"><div class="nome" ' +
+      'style="color:var(--acc)">Cambia ruolo…</div></div></div></button>', 'Serve il PIN del titolare.').replace('<h2 class="sez-t"></h2>', '') :
       PIN_T ? sezione('Questo telefono', '<button class="riga" id="fissa"><div class="corpo"><div class="testo"><div class="nome" ' +
         'style="color:var(--acc)">Usa sempre ' + esc(r.nome) + ' su questo telefono</div></div></div></button>',
         'Da ora si aprirà qui. Adesso apre ' + esc((RUOLI.filter(function (x) { return x.id === FISSO; })[0] || {}).nome || '—') + '.') : '') +
@@ -653,7 +658,7 @@ function disegna() {
   if (!r) VISTA = ''; else if (VISTA !== 'imp') VISTA = 'ruolo';
   applicaTema();
   var fisso = RUOLI.filter(function (x) { return x.id === FISSO; })[0];
-  $('indietro').hidden = !r && !fisso;
+  $('indietro').hidden = (!r && !fisso) || (VISTA === 'ruolo' && RUOLO === FISSO && FISSO !== 'titolare' && !PIN_T);
   $('indietroT').textContent = VISTA === 'imp' ? r.nome : r ? 'Ruoli' : fisso ? fisso.nome : '';
   $('impostazioni').hidden = VISTA !== 'ruolo';
   $('aggiorna').hidden = VISTA === 'imp';
@@ -885,7 +890,7 @@ function foglioArrivo(r, k) {
     riassunto(a.fornitore || '—', esc(a.cosa) + (a.arriva ? ' · arriva ' + quando(a.arriva) : '') + '<br>Adesso: ' + chip(a.stato)) +
     '<section class="sez"><div class="etich">Com\'è andata</div><div class="gruppo" id="stati" role="radiogroup">' +
     righeScelta(STATI_MIEI(), FOGLIO.stato, 'stato') + '</div>' +
-    (titolare() ? '' : '<p class="piede">«🟡 Ordinato» lo sceglie solo il titolare.</p>') + '</section>' +
+    '</section>' +
     '<section class="sez"><div class="etich">Problema (scrivi cosa)</div><textarea class="scritto" id="problema" maxlength="200" ' +
     'placeholder="es. Mancano 2 cartoni" aria-label="Problema">' + esc(a.problema) + '</textarea></section>' +
     campoFoto(haFoto(a.foto) ? 'Foto della bolla (ne hai già una: una nuova la sostituisce)' : 'Foto della bolla') +
@@ -1125,6 +1130,7 @@ document.addEventListener('click', function (e) {
   else if (t.id === 'aggiorna') { if (!CARICO) carica(true); }
   else if (t.id === 'impostazioni') { vai('imp'); }
   else if (t.id === 'entra') { entraTitolare(); }
+  else if (t.id === 'cambiaRuolo') { var apri = function () { RUOLO = ''; vai(''); }; if (PIN_T) apri(); else foglioPinT(apri); }
   else if (t.id === 'fissa') { FISSO = RUOLO; localStorage.setItem('dpRuolo', FISSO); disegna(); }
   else if (t.id === 'vediIncasso') { var p = $('pin').value.trim(); if (p) chiediIncasso(p); }
   else if (d.colore) { cambiaImp(r, function (x) { x.col = d.colore; }); disegna(); }
