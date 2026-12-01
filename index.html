@@ -144,6 +144,13 @@
   .capsula { display: block; width: 100%; min-height: 50px; margin-top: 12px; border: 0; border-radius: 99px;
              color: var(--onacc); background: var(--acc); font-weight: 600; }
   .capsula:active { opacity: .7; }
+  /* ---------- posta ---------- */
+  .nuova { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--acc); }
+  .letta .nome { font-weight: 400; }
+  .testo-mail { margin: 0; padding: 12px 16px; border-radius: var(--r2); background: var(--card); overflow-wrap: anywhere; }
+  a.riga { color: inherit; text-decoration: none; }
+  .sotto .importo { color: var(--ink); font-weight: 600; }
+  a.capsula { display: flex; align-items: center; justify-content: center; text-decoration: none; }
   .errore { min-height: 1.4em; margin-top: 10px; color: var(--ko); font-size: .88rem; font-weight: 600; text-align: center; }
 
   /* ---------- impostazioni ---------- */
@@ -279,9 +286,9 @@ var RUOLI = [
   { id: 'cassa', ico: '💶', nome: 'Cassa', chi: '💶 Cassa', scrive: 1, cosa: 'Cosa scrivere stasera', col: 'verde',
     schede: ['promemoria', 'mancanzeOggi', 'piuChiesti'] },
   { id: 'titolare', ico: '👔', nome: 'Titolare', chi: '👔 Titolare', scrive: 1, cosa: 'Da ordinare, problemi, incasso', col: 'indaco',
-    schede: ['daOrdinare', 'problemi', 'inArrivo', 'piuChiesti', 'incasso'] },
+    schede: ['daOrdinare', 'problemi', 'posta', 'avvisi', 'inArrivo', 'piuChiesti', 'incasso'] },
   { id: 'pagamenti', ico: '💳', nome: 'Pagamenti', chi: '💳 Pagamenti', cosa: 'Ordini fatti, da abbinare alle fatture', col: 'blu',
-    schede: ['problemi', 'ordini'] }
+    schede: ['problemi', 'posta', 'ordini'] }
 ];
 var SCHEDE = {   // tutte le schede: ogni ruolo può accenderne altre da ⚙️
   daVedere:      { t: 'Mancanze da guardare', f: function (t, n) { return mancanzeDaVedere(t, n); } },
@@ -303,7 +310,9 @@ var SCHEDE = {   // tutte le schede: ogni ruolo può accenderne altre da ⚙️
                    return recente(a.data, 28) || !isData(a.data) || (!a.fattura && recente(a.data, 90)); }, 'Nessun ordine scritto',
                    n || 'Ultime 4 settimane, più gli ordini senza fattura degli ultimi 3 mesi.' + (puo('fattura') ?
                    ' Trovata la fattura? Tocca «Fattura».' : ''), null, 'fattura'); } },
-  incasso:       { t: 'Incasso', f: function () { return schedaIncasso(); } }
+  incasso:       { t: 'Incasso', f: function () { return schedaIncasso(); } },
+  posta:         { t: 'Fatture arrivate per mail', f: function (t) { return schedaPosta('fatture', t); } },
+  avvisi:        { t: 'Mail dai fornitori', f: function (t) { return schedaPosta('avvisi', t); } }
 };
 
 /* ---------- chi può fare cosa (uguale a PERMESSI in Codice.gs, che controlla di nuovo) ----------
@@ -326,7 +335,7 @@ var IMP = leggiImp();
 function leggiImp() { try { return JSON.parse(localStorage.getItem('dpImp')) || {}; } catch (e) { return {}; } }
 function salvaImp() { localStorage.setItem('dpImp', JSON.stringify(IMP)); }
 /* Schede che interessano solo ad alcuni ruoli (v5): gli altri non le vedono nemmeno in ⚙︎. */
-var SOLO = { incasso: ['titolare'], ordini: ['titolare', 'pagamenti'] };
+var SOLO = { incasso: ['titolare'], ordini: ['titolare', 'pagamenti'], posta: ['titolare', 'pagamenti'], avvisi: ['titolare'] };
 function perRuolo(id, r) { return SCHEDE[id] && (!SOLO[id] || SOLO[id].indexOf(r.id) >= 0); }
 function impRuolo(r) {
   var x = (IMP.ruoli = IMP.ruoli || {})[r.id] || {};
@@ -553,6 +562,89 @@ function verificaT(pin, ok, ko) {
     .withFailureHandler(function () { ko('Non riesco a collegarmi. Riprova.'); }).verificaPinTitolare(pin);
 }
 
+/* ---------- posta: fatture e mail dei fornitori dalla Gmail del negozio (1 dic 2026) ----------
+   Solo lettura: il server (getPosta) usa il permesso gmail.readonly. Fatture: Titolare e Pagamenti (PIN del personale,
+   come per scrivere); mail dei fornitori: solo Titolare. Resta in memoria finché la app è aperta; ⟳ rilegge la mail. */
+var POSTA_T = null, POSTA_IN = false, POSTA_ERR = '', POSTA_FRESCO = false, POSTA_CHIEDI = false;
+function schedaPosta(tipo, titolo) {
+  if (POSTA_T && POSTA_T.chi !== chiScrive()) POSTA_T = null;   // cambiato chi guarda: si rilegge
+  if (!POSTA_T) {
+    if (!pinSalvato()) return tipo === 'avvisi' ? '' : sezione(titolo, '<div class="pin"><input class="campo" id="pinPosta" ' +
+      'type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="' + nomePin() + '">' +
+      '<button class="capsula" id="vediPosta">Vedi le fatture</button><div class="errore" id="errorePosta" role="status">' +
+      esc(POSTA_ERR) + '</div></div>', nomePin() + ': si scrive una volta sola su questo telefono.', null, 'posta-' + tipo);
+    if (!POSTA_ERR) POSTA_CHIEDI = true;
+    return sezione(titolo, riga(POSTA_ERR || 'Leggo la mail…', POSTA_ERR ? 'Tocca ⟳ in alto per riprovare.' : '', ''), '', null, 'posta-' + tipo);
+  }
+  var l = POSTA_T[tipo];
+  if (!l) return '';
+  return scheda(titolo, l.map(rigaMail));
+}
+function rigaMail(m) {
+  var sotto = esc(m.ogg) + '<br>' + quando(m.data) + ' · ' + esc(m.ore) + (m.all.length ? ' · 📎 ' + m.all.length : '');
+  return riga(m.da, sotto, m.euro ? esc(m.euro) : '', '', m.nuovo ? '<span class="nuova" aria-label="Non letta"></span>' : '',
+    'data-mail="' + esc(m.id) + '"').replace('class="riga premibile"', 'class="riga premibile' + (m.nuovo ? '' : ' letta') + '"');
+}
+function caricaPosta(pin) {
+  pin = pin || pinSalvato(); if (!pin || POSTA_IN) return;
+  var chi = chiScrive(), fresco = POSTA_FRESCO; POSTA_IN = true; POSTA_FRESCO = false;
+  if ($('errorePosta')) $('errorePosta').textContent = 'Controllo…';
+  google.script.run.withSuccessHandler(function (r) {
+    POSTA_IN = false;
+    if (!r || r.errore) {
+      POSTA_ERR = r && r.errore || 'Risposta vuota. Tocca ⟳.';
+      if (r && r.pin && pin === pinSalvato()) dimenticaPin();   // il PIN è cambiato: si richiede
+    } else {
+      if (!pinSalvato()) ricordaPin(pin);
+      r.chi = chi; POSTA_T = r; POSTA_ERR = '';
+    }
+    if (VISTA === 'ruolo') disegna();
+  }).withFailureHandler(function () {
+    POSTA_IN = false; POSTA_ERR = 'Non riesco a collegarmi.'; if (VISTA === 'ruolo') disegna();
+  }).getPosta(pin, chi, fresco);
+}
+function trovaMail(id) {
+  return POSTA_T && (POSTA_T.fatture || []).concat(POSTA_T.avvisi || []).filter(function (m) { return m.id === id; })[0];
+}
+function foglioMail(id) {
+  var m = trovaMail(id); if (!m) return;
+  FOGLIO = { tipo: 'mail', id: id };
+  apriFoglio('Mail', riassunto(m.da, esc(m.mail) + '<br>' + quando(m.data) + ' alle ' + esc(m.ore) +
+      (m.euro ? '<br>Importo nella mail: <span class="importo">' + esc(m.euro) + '</span>' : '')) +
+    campo('Oggetto', '<p class="testo-mail">' + esc(m.ogg) + '</p>') +
+    (m.testo ? campo('Inizio della mail', '<p class="testo-mail">' + esc(m.testo) + (/[.!?]$/.test(m.testo) ? '' : '…') + '</p>') : '') +
+    (m.all.length ? sezione('Allegati', m.all.map(function (a) {
+      return '<button class="riga scelta" data-allegato="' + esc(a.p) + '"><div class="corpo"><div class="testo"><div class="nome">📎 ' +
+        esc(a.n) + '</div><div class="sotto">' + a.kb + ' KB · tocca per scaricarlo</div></div></div></button>';
+    }).join(''), 'Si scaricano dalla mail del negozio solo quando li tocchi.') : '') +
+    (conT() ? '<a class="capsula" href="https://mail.google.com/mail/#all/' + encodeURIComponent(m.t) + '" target="_blank" ' +
+      'rel="noopener">Apri in Gmail</a>' : '') + '<div class="esito" id="esito" role="status"></div>');
+  $('chiudi').textContent = 'Chiudi';
+}
+/* Allegato: prima si scarica (tocco 1), poi diventa un link da aprire (tocco 2): i telefoni bloccano le finestre aperte
+   dopo un'attesa. PDF e immagini si aprono, il resto (XML, P7M…) si salva. */
+function prendiAllegato(btn) {
+  var f = FOGLIO, p = btn.dataset.allegato, sotto = btn.querySelector('.sotto');
+  if (!f || f.tipo !== 'mail' || btn.dataset.carico) return;
+  btn.dataset.carico = '1'; sotto.textContent = 'Scarico…';
+  google.script.run.withSuccessHandler(function (r) {
+    delete btn.dataset.carico;
+    if (FOGLIO !== f) return;
+    if (!r || r.errore) { sotto.textContent = (r && r.errore) || 'Non riesco a scaricarlo.'; return; }
+    var bin = atob(r.b64), byte = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) byte[i] = bin.charCodeAt(i);
+    var url = URL.createObjectURL(new Blob([byte], { type: r.tipo })), vedi = /pdf|image/.test(r.tipo);
+    var a = document.createElement('a');
+    a.className = 'riga scelta'; a.href = url; a.target = '_blank'; a.rel = 'noopener';
+    if (!vedi) a.download = r.nome;
+    a.innerHTML = '<div class="corpo"><div class="testo"><div class="nome">📎 ' + esc(r.nome) + '</div><div class="sotto" style="color:var(--acc)">' +
+      (vedi ? 'Pronto: tocca per aprirlo' : 'Pronto: tocca per salvarlo') + '</div></div></div>';
+    btn.replaceWith(a);
+  }).withFailureHandler(function () {
+    delete btn.dataset.carico; sotto.textContent = 'Non riesco a collegarmi. Riprova.';
+  }).getAllegato(pinSalvato(), chiScrive(), f.id, p);
+}
+
 /* ---------- schermate ---------- */
 function titoloGrande(ico, nome, sotto) {
   var io = mioNome();
@@ -660,6 +752,7 @@ function disegna() {
   if (!r) VISTA = ''; else if (VISTA !== 'imp') VISTA = 'ruolo';
   applicaTema();
   var fisso = RUOLI.filter(function (x) { return x.id === FISSO; })[0];
+  POSTA_CHIEDI = false;
   $('indietro').hidden = (!r && !fisso) || (VISTA === 'ruolo' && RUOLO === FISSO && FISSO !== 'titolare' && !PIN_T);
   $('indietroT').textContent = VISTA === 'imp' ? r.nome : r ? 'Ruoli' : fisso ? fisso.nome : '';
   $('impostazioni').hidden = VISTA !== 'ruolo';
@@ -676,6 +769,7 @@ function disegna() {
   mostraStato();
   if (DATI) caricaMiniature();
   if (VISTA === 'ruolo' && PIN_T && $('incasso')) { if (CASSA_T) mostraIncasso(CASSA_T); else chiediIncasso(PIN_T); }
+  if (POSTA_CHIEDI) { POSTA_CHIEDI = false; caricaPosta(); }
 }
 function vai(v) { VISTA = v; disegna(); scrollTo(0, 0); }
 
@@ -699,6 +793,7 @@ function salvaDati(d) {
 function senzaOra(d) { return d ? JSON.stringify([d.oggi, d.mancanze, d.sottoscorta, d.arrivi, d.cassaGiorni]) : ''; }
 function carica(fresco) {
   CARICO = true; ERRORE_C = ''; CASSA_T = null; mostraStato();
+  if (fresco === true) { POSTA_T = null; POSTA_ERR = ''; POSTA_FRESCO = true; }   // ⟳ rilegge anche la mail
   google.script.run.withSuccessHandler(function (d) {
       CARICO = false;
       var uguale = senzaOra(d) === senzaOra(DATI);
@@ -799,7 +894,7 @@ function nuovoId() { return Date.now().toString(36) + Math.random().toString(36)
 var APERTO = null;   // il foglio il cui contenuto è nel riquadro (anche se nascosto)
 function apriFoglio(titolo, html) {
   APERTO = FOGLIO;
-  $('foglioT').textContent = titolo;
+  $('foglioT').textContent = titolo; $('chiudi').textContent = 'Annulla';
   $('foglioC').innerHTML = html;
   $('velo').hidden = false; document.body.style.overflow = 'hidden';
   $('foglioC').scrollTop = 0;
@@ -1092,7 +1187,7 @@ function tocca(campo, r, k) {
 function indietro() {
   if (VISTA === 'imp') return vai('ruolo');
   if (!ruolo()) {   // elenco dei reparti → torna al ruolo del telefono e richiude
-    RUOLO = FISSO; if (FISSO !== 'titolare') PIN_T = ''; CASSA_T = null; return vai('ruolo');
+    RUOLO = FISSO; if (FISSO !== 'titolare') PIN_T = ''; CASSA_T = null; POSTA_T = null; POSTA_ERR = ''; return vai('ruolo');
   }
   function apri() { RUOLO = ''; vai(''); }
   if (PIN_T) apri(); else foglioPinT(apri);
@@ -1106,7 +1201,7 @@ function entraTitolare() {
 
 /* ---------- tocchi ---------- */
 document.addEventListener('click', function (e) {
-  var t = e.target.closest('button,#zoom,#velo,[data-arrivo],[data-scorta]'); if (!t) return;
+  var t = e.target.closest('button,#zoom,#velo,[data-arrivo],[data-scorta],[data-mail]'); if (!t) return;
   var r = ruolo(), d = t.dataset;
   if (t.id === 'velo') { if (e.target === t) chiudiFoglio(); return; }   // tocco fuori dal foglio = Annulla
   if (d.ruolo) { if (!FISSO) foglioScegli(d.ruolo); else { RUOLO = d.ruolo; vai('ruolo'); } }
@@ -1120,6 +1215,9 @@ document.addEventListener('click', function (e) {
   else if (d.spunta) { tocca(d.spunta, +d.r, d.k); }
   else if (d.arrivo) { foglioArrivo(d.arrivo, d.k); }
   else if (d.scorta) { foglioScorta(d.scorta, d.k); }
+  else if (d.mail) { foglioMail(d.mail); }
+  else if (d.allegato) { prendiAllegato(t); }
+  else if (t.id === 'vediPosta') { var pp = $('pinPosta').value.trim(); if (pp) { POSTA_ERR = ''; caricaPosta(pp); } }
   else if (d.piu) { ({ finito: foglioFinito, mancanza: foglioMancanza, ordine: foglioOrdine, incasso: foglioIncasso })[d.piu](); }
   else if (t.id === 'chiudi') { chiudiFoglio(); }
   else if (t.id === 'salva') { salvaFoglio(); }
@@ -1168,12 +1266,13 @@ document.addEventListener('keydown', function (e) {
   var id = e.target.id;
   if (e.key === 'Enter' && id === 'pin') $('vediIncasso').click();
   else if (e.key === 'Enter' && id === 'pinEntra') entraTitolare();
+  else if (e.key === 'Enter' && id === 'pinPosta') $('vediPosta').click();
   else if (e.key === 'Enter' && FOGLIO && e.target.tagName === 'INPUT') {
     e.preventDefault();
     var dopo = $(AVANTI[id]);
     if (dopo) dopo.focus(); else { e.target.blur(); salvaFoglio(); }
   }
-  else if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && (e.target.dataset.arrivo || e.target.dataset.scorta)) { e.preventDefault(); e.target.click(); }
+  else if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && (e.target.dataset.arrivo || e.target.dataset.scorta || e.target.dataset.mail)) { e.preventDefault(); e.target.click(); }
   else if (e.key === 'Escape' && !$('velo').hidden) chiudiFoglio();
 });
 function mostraFoto(errore) {
