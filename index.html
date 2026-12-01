@@ -507,7 +507,7 @@ function verificaT(pin, ok, ko) {
 /* ---------- schermate ---------- */
 function titoloGrande(ico, nome, sotto) {
   return '<div class="titolo">' + (ico ? '<div class="icona">' + ico + '</div>' : '') + '<div><h1>' + esc(nome) +
-    '</h1>' + (sotto ? '<p>' + esc(sotto) + '</p>' : '') + '</div></div>';
+    '</h1>' + (sotto ? '<p' + (sotto === SOTTO ? ' id="sottoT"' : '') + '>' + esc(sotto) + '</p>' : '') + '</div></div>';
 }
 function pagRuoli() {
   var f = RUOLI.filter(function (x) { return x.id === FISSO; })[0];
@@ -521,7 +521,7 @@ function pagRuoli() {
     .replace('<h2 class="sez-t"></h2>', '');
 }
 function pagRuolo(r) {
-  var x = impRuolo(r), sotto = DATI ? 'Aggiornato alle ' + DATI.ora : 'Carico…';
+  var x = impRuolo(r), sotto = sottotitolo();
   if (r.id === 'titolare' && !PIN_T) return titoloGrande(r.ico, r.nome, '') +
     sezione('PIN del titolare', '<div class="pin"><input class="campo" id="pinEntra" type="password" inputmode="numeric" ' +
       'autocomplete="off" maxlength="8" placeholder="PIN" aria-label="PIN del titolare"><button class="capsula" id="entra">Entra</button>' +
@@ -591,21 +591,46 @@ function disegna() {
       PIU[b] + '</span></button>';
   }).join('');
   $('azioni').hidden = !bottoni.length || !DATI; document.body.classList.toggle('con-piu', bottoni.length > 0);
+  mostraStato();
   if (DATI) caricaMiniature();
   if (VISTA === 'ruolo' && PIN_T && $('incasso')) { if (CASSA_T) mostraIncasso(CASSA_T); else chiediIncasso(PIN_T); }
 }
 function vai(v) { VISTA = v; disegna(); scrollTo(0, 0); }
 
-function carica() {
-  CARICO = true; CASSA_T = null; $('aggiorna').classList.add('gira');
-  google.script.run.withSuccessHandler(function (d) { DATI = d; CARICO = false; $('aggiorna').classList.remove('gira');
-      if (VISTA !== 'imp') disegna(); })
+/* Velocità (1 dic 2026): all'apertura si vedono subito gli ultimi dati salvati su questo telefono (dpDati) e intanto
+   si chiede il foglio; quando arriva si ridisegna solo se è cambiato qualcosa. fresco = ⟳: il server rilegge il foglio. */
+var INVII = 0, ERRORE_C = '', SOTTO = '';
+function sottotitolo() {
+  SOTTO = INVII ? 'Salvo…' : CARICO ? 'Aggiorno…' : ERRORE_C ? 'Non aggiornato: controlla internet e tocca ⟳' :
+    DATI ? 'Aggiornato alle ' + DATI.ora : 'Carico…';
+  return SOTTO;
+}
+function mostraStato() {
+  $('aggiorna').classList.toggle('gira', CARICO || INVII > 0);
+  var p = $('sottoT'); if (p) p.textContent = sottotitolo();
+}
+function salvaDati(d) {
+  if (!d || !d.mancanze) return;
+  DATI = d;
+  try { localStorage.setItem('dpDati', JSON.stringify(d)); } catch (e) { /* telefono pieno: pazienza */ }
+}
+function senzaOra(d) { return d ? JSON.stringify([d.oggi, d.mancanze, d.sottoscorta, d.arrivi, d.cassaGiorni]) : ''; }
+function carica(fresco) {
+  CARICO = true; ERRORE_C = ''; CASSA_T = null; mostraStato();
+  google.script.run.withSuccessHandler(function (d) {
+      CARICO = false;
+      var uguale = senzaOra(d) === senzaOra(DATI);
+      salvaDati(d);
+      if (VISTA === 'imp' || (uguale && !INVII)) mostraStato(); else disegna();
+    })
     .withFailureHandler(function (e) {
-      CARICO = false; $('aggiorna').classList.remove('gira');
+      CARICO = false;
+      if (DATI) { ERRORE_C = 'x'; mostraStato(); return; }   // restano i dati del telefono
+      mostraStato();
       if (VISTA === 'imp') return;
       $('pagina').innerHTML = titoloGrande('', 'Non riesco a leggere il foglio', 'Controlla internet e tocca ⟳ in alto.') +
         '<p class="stato">' + esc(e && e.message) + '</p>';
-    }).getDati();
+    }).getDati(fresco === true);
 }
 
 /* ---------- foto: miniature dal Drive del negozio (private), rimpicciolite prima di mandarle ---------- */
@@ -680,7 +705,9 @@ function riassunto(nome, sotto) {
     '</div>' : '') + '</div>').replace('<h2 class="sez-t"></h2>', '');
 }
 function nuovoId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+var APERTO = null;   // il foglio il cui contenuto è nel riquadro (anche se nascosto)
 function apriFoglio(titolo, html) {
+  APERTO = FOGLIO;
   $('foglioT').textContent = titolo;
   $('foglioC').innerHTML = html;
   $('velo').hidden = false; document.body.style.overflow = 'hidden';
@@ -692,6 +719,7 @@ function foglioMancanza() {
   FOGLIO = { tipo: 'mancanza', volte: '1 volta', foto: '', id: nuovoId() };
   var nomi = {};
   (DATI ? DATI.mancanze : []).forEach(function (m) { nomi[m.prodotto] = 1; });
+  (DATI && DATI.nomi || []).forEach(function (n) { nomi[n] = 1; });
   apriFoglio('Nuova mancanza', campoPin() +
     campo('Prodotto chiesto (con la marca)', '<input class="scritto" id="prodotto" list="giaScritti" autocomplete="off" ' +
       'maxlength="120" enterkeyhint="done" placeholder="es. Dixan liquido 40 lavaggi" aria-label="Prodotto">' +
@@ -713,6 +741,7 @@ function foglioFinito() {
   FOGLIO = { tipo: 'finito', id: nuovoId() };
   var nomi = {};
   (DATI ? DATI.sottoscorta.concat(DATI.mancanze) : []).forEach(function (m) { nomi[m.prodotto] = 1; });
+  (DATI && DATI.nomi || []).forEach(function (n) { nomi[n] = 1; });
   apriFoglio('Prodotto finito', campoPin() +
     campo('Prodotto (con la marca)', '<input class="scritto" id="prodotto" list="giaScritti" autocomplete="off" ' +
       'maxlength="120" enterkeyhint="next" placeholder="es. Scottex carta cucina 4 rotoli" aria-label="Prodotto">' +
@@ -833,7 +862,7 @@ function pinDalCampo() {
 }
 /* Risposta del server a una scrittura: PIN sbagliato → richiederlo; errore → dirlo sotto «Salva»; ok → dati nuovi. */
 function dopoScrittura(r, pin, fatto, riprova) {
-  if (r.dati) DATI = r.dati;
+  if (r.dati) salvaDati(r.dati);
   if (r.pin) {
     dimenticaPin();
     if (FOGLIO && $('bloccoPin')) { $('bloccoPin').hidden = false; $('pinP').value = ''; esito(r.errore, 'ko'); $('salva').disabled = false; }
@@ -873,41 +902,71 @@ function salvaFoglio() {
     });
   });
   var chi = ruolo().chi, foto = f.foto ? { b64: f.foto.split(',')[1] } : null;
+  var ottimista = !$('bloccoPin') || $('bloccoPin').hidden;   // PIN già salvato sul telefono: non serve aspettare
   function via() { $('salva').disabled = true; esito('Salvo…'); }
+  /* Con il PIN già salvato il foglio si chiude subito e la riga compare nella lista (dati provvisori); il server
+     risponde in background. Se qualcosa va storto i dati tornano quelli veri e il foglio si riapre con l'errore. */
+  function parti(invia, cambia) {
+    if (!ottimista || !DATI) { via(); invia(chiama); return; }
+    var prima = JSON.stringify(DATI);
+    cambia(DATI, DATI.oggi);
+    INVII++; chiudiFoglio(); disegna();
+    function male(r, testo) {
+      INVII--;
+      salvaDati(r && r.dati || JSON.parse(prima)); disegna();
+      if (APERTO === f && !FOGLIO) { FOGLIO = f; $('velo').hidden = false; document.body.style.overflow = 'hidden'; }
+      if (FOGLIO !== f) { alert('Non salvato: ' + (r && r.errore || testo) + ' Riscrivilo.'); if (r && r.pin) dimenticaPin(); return; }
+      if (r) dopoScrittura(r, pin, null); else { esito(testo, 'ko'); $('salva').disabled = false; }
+    }
+    invia(google.script.run.withFailureHandler(function () { male(null, 'Non riesco a collegarmi. Controlla internet e riprova.'); })
+      .withSuccessHandler(function (r) {
+        if (!r || !r.ok) return male(r || { errore: 'Risposta strana dal server.' });
+        INVII--; ricordaPin(pin); salvaDati(r.dati); disegna();
+      }));
+  }
+  function trovaIn(lista) { return lista.filter(function (x) { return String(x.r) === String(f.r) && x.k === f.k; })[0] || {}; }
   function manca(testo, id) { esito(testo, 'ko'); if (id) $(id).focus(); }
   if (f.tipo === 'mancanza') {
     var prodotto = $('prodotto').value.trim();
     if (!prodotto) return manca('Scrivi il prodotto.', 'prodotto');
-    via(); chiama.aggiungiMancanza(pin, { chi: chi, prodotto: prodotto, volte: f.volte, foto: foto, id: f.id });
+    parti(function (c) { c.aggiungiMancanza(pin, { chi: chi, prodotto: prodotto, volte: f.volte, foto: foto, id: f.id }); },
+      function (d, oggi) { d.mancanze.push({ r: 0, k: '', data: oggi, chi: chi, prodotto: prodotto, volte: f.volte, visto: '',
+        foto: f.foto ? { foto: f.foto } : '' }); });
   } else if (f.tipo === 'finito') {
     var p = $('prodotto').value.trim(), pezzi = $('pezzi').value.trim();
     if (!p) return manca('Scrivi il prodotto.', 'prodotto');
     if (!/^\d{1,4}$/.test(pezzi)) return manca('Scrivi quanti pezzi restano (0 se è finito).', 'pezzi');
-    via(); chiama.aggiungiFinito(pin, { chi: chi, prodotto: p, pezzi: Number(pezzi), id: f.id });
+    parti(function (c) { c.aggiungiFinito(pin, { chi: chi, prodotto: p, pezzi: Number(pezzi), id: f.id }); },
+      function (d, oggi) { d.sottoscorta.push({ r: 0, k: '', data: oggi, chi: chi, prodotto: p, pezzi: Number(pezzi), ordine: '🟡 Da ordinare' }); });
   } else if (f.tipo === 'ordine') {
     var forn = $('fornitore').value.trim(), cosa = $('cosa').value.trim(), arriva = $('arriva').value;
     if (!forn) return manca('Scrivi il fornitore.', 'fornitore');
     if (!cosa) return manca('Scrivi cosa hai ordinato.', 'cosa');
-    via(); chiama.aggiungiOrdine(pin, { chi: chi, fornitore: forn, cosa: cosa, arriva: arriva, id: f.id });
+    parti(function (c) { c.aggiungiOrdine(pin, { chi: chi, fornitore: forn, cosa: cosa, arriva: arriva, id: f.id }); },
+      function (d, oggi) { d.arrivi.push({ r: 0, k: '', data: oggi, chi: chi, fornitore: forn, cosa: cosa, arriva: arriva,
+        stato: '🟡 Ordinato', problema: '', foto: '', scaffali: '', fattura: '' }); });
   } else if (f.tipo === 'incasso') {
     var n = leggiEuro($('euro').value), sc = $('scontrini').value.trim();
     if (!(n > 0)) return manca('Scrivi l\'incasso in euro (es. 1768,50).', 'euro');
     if (!/^\d{1,4}$/.test(sc)) return manca('Scrivi il numero di scontrini.', 'scontrini');
-    via(); chiama.aggiungiIncasso(pin, { chi: chi, giorno: f.giorno, incasso: n, scontrini: Number(sc), id: f.id });
+    parti(function (c) { c.aggiungiIncasso(pin, { chi: chi, giorno: f.giorno, incasso: n, scontrini: Number(sc), id: f.id }); },
+      function (d, oggi) { (d.cassaGiorni = d.cassaGiorni || []).push(f.giorno); if (f.giorno === oggi) d.cassaOggi = true; });
   } else if (f.tipo === 'arrivo') {
     var problema = $('problema').value.trim();
     if (!f.stato) return manca('Scegli com\'è andata.');
     if (/🔴/.test(f.stato) && !problema) return manca('Scrivi qual è il problema.', 'problema');
-    via(); chiama.cambiaStatoArrivo(pin, { chi: chi, riga: f.r, firma: f.k, stato: f.stato, problema: problema, foto: foto });
+    parti(function (c) { c.cambiaStatoArrivo(pin, { chi: chi, riga: f.r, firma: f.k, stato: f.stato, problema: problema, foto: foto }); },
+      function (d) { var a = trovaIn(d.arrivi); a.stato = f.stato; a.problema = problema; if (f.foto) a.foto = { foto: f.foto }; });
   } else if (f.tipo === 'scorta') {
     if (!f.ordine) return manca('Scegli cosa fai.');
-    via(); chiama.cambiaOrdine(pin, { chi: chi, riga: f.r, firma: f.k, ordine: f.ordine });
+    parti(function (c) { c.cambiaOrdine(pin, { chi: chi, riga: f.r, firma: f.k, ordine: f.ordine }); },
+      function (d) { trovaIn(d.sottoscorta).ordine = f.ordine; });
   }
 }
 
 /* Spunte con un tocco (visto, sugli scaffali, fattura): il pulsante dice Salvo… → ✓, la riga resta dov'è.
    Ritoccato → si toglie. TOCCATE['campo|firma'] = 'salvo' | 'si' | 'no' | 'err'. */
-var TOCCATE = {};
+var TOCCATE = {}, TOCCHI = {};
 function tocca(campo, r, k) {
   var pin = pinSalvato();
   if (!pin) { foglioPin(function () { tocca(campo, r, k); }); return; }
@@ -916,13 +975,18 @@ function tocca(campo, r, k) {
   var ora = campo === 'visto' ? /Sì/.test(x.visto) : !!x[campo];
   var prima = /si|no/.test(TOCCATE[chiave] || '') ? TOCCATE[chiave] : (ora ? 'si' : '');
   var si = prima !== 'si';
-  TOCCATE[chiave] = 'salvo'; disegna();
+  // Il segno compare subito (1 dic 2026); se il server dice di no torna com'era o «Riprova». Più tocchi: vale l'ultimo.
+  var n = TOCCHI[chiave] = (TOCCHI[chiave] || 0) + 1;
+  TOCCATE[chiave] = si ? 'si' : 'no'; INVII++; disegna();
   var chiama = google.script.run.withSuccessHandler(function (r2) {
-    TOCCATE[chiave] = prima || 'no';
+    INVII--;
+    if (TOCCHI[chiave] !== n) { if (r2 && r2.dati) salvaDati(r2.dati); return mostraStato(); }
+    r2 = r2 || { errore: 'Risposta strana dal server.' };
     if (dopoScrittura(r2, pin, null, function () { tocca(campo, r, k); })) TOCCATE[chiave] = si ? 'si' : 'no';
-    else if (!r2.pin) { TOCCATE[chiave] = 'err'; if (r2.errore) alert(r2.errore); }
+    else if (r2.pin) TOCCATE[chiave] = prima || 'no';
+    else { TOCCATE[chiave] = 'err'; if (r2.errore) alert(r2.errore); }
     disegna();
-  }).withFailureHandler(function () { TOCCATE[chiave] = 'err'; disegna(); });
+  }).withFailureHandler(function () { INVII--; if (TOCCHI[chiave] === n) TOCCATE[chiave] = 'err'; disegna(); });
   if (campo === 'visto') chiama.segnaVisto(pin, ruolo().chi, r, k, si);
   else chiama.segnaArrivo(pin, { chi: ruolo().chi, riga: r, firma: k, campo: campo, si: si });
 }
@@ -966,7 +1030,7 @@ document.addEventListener('click', function (e) {
   else if (t.id === 'dimenticaPin') { localStorage.removeItem('dpPinP'); disegna(); }
   else if (t.id === 'zoom') { $('zoom').hidden = true; }
   else if (t.id === 'indietro') { indietro(); }
-  else if (t.id === 'aggiorna') { if (!CARICO) carica(); }
+  else if (t.id === 'aggiorna') { if (!CARICO) carica(true); }
   else if (t.id === 'impostazioni') { vai('imp'); }
   else if (t.id === 'entra') { entraTitolare(); }
   else if (t.id === 'fissa') { FISSO = RUOLO; localStorage.setItem('dpRuolo', FISSO); disegna(); }
@@ -1017,7 +1081,10 @@ function mostraFoto(errore) {
 addEventListener('scroll', function () { $('nav').classList.toggle('ombra', scrollY > 40); }, { passive: true });
 if (scuroSistema.addEventListener) scuroSistema.addEventListener('change', applicaTema);
 
-function avvia() { disegna(); carica(); }
+function avvia() {
+  try { var d = JSON.parse(localStorage.getItem('dpDati') || 'null'); if (d && d.mancanze) DATI = d; } catch (e) { /* niente */ }
+  CARICO = true; disegna(); carica();
+}
 if (window.google && google.script) avvia();
 else {   // prova sul computer: dati finti da prova-dati.js (su Apps Script non viene mai caricato)
   var s = document.createElement('script'); s.src = 'prova-dati.js'; s.onload = avvia; document.body.appendChild(s);
