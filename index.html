@@ -200,6 +200,8 @@
           color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); font-size: .88rem; font-weight: 600; }
   .mini.fatto { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
   .mini:disabled { opacity: .6; }
+  .mini { position: relative; }   /* area di tocco 48 px senza cambiare l'aspetto (v6) */
+  .mini::after { content: ''; position: absolute; inset: -6px -4px; }
   .mini.ko { color: var(--ko); background: color-mix(in srgb, var(--ko) 14%, transparent); }
   .foto img:not([src]) { visibility: hidden; }
   a.foto { display: grid; place-items: center; font-size: 24px; text-decoration: none; }
@@ -526,7 +528,7 @@ function mostraIncasso(cassa) {
       (diff === null ? '' : '<span class="diff ' + (diff >= 0 ? 'su">▲ +' : 'giu">▼ ') + diff + '% sulla settimana prima</span>') +
       riga('Stessi giorni, settimana prima', '', diff === null ? 'nessun dato' : euro(prima.e)) +
       riga('Scontrini', ora.s ? 'spesa media ' + euro(ora.e / ora.s) : '', String(ora.s)) +
-      riga('Da inizio mese', mese.g + ' giorni', euro(mese.e)), '', null, 'incasso') +
+      riga('Da inizio mese', mese.g + (mese.g === 1 ? ' giorno' : ' giorni'), euro(mese.e)), '', null, 'incasso') +
     sezione('Ultimi giorni', ultimi.map(function (r) {
       return riga(quando(r.data), r.scontrini + ' scontrini', euro(r.incasso));
     }).join('') || riga('Nessun incasso scritto', '', ''));
