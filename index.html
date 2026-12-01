@@ -163,14 +163,17 @@
   .zoom img { max-width: 100%; max-height: 100%; border-radius: var(--r2); }
 
   /* ---------- scrivere: pulsante in basso, foglio a comparsa, campi ---------- */
-  .con-piu main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
-  .azioni { position: fixed; z-index: 15; left: 0; right: 0; bottom: calc(16px + env(safe-area-inset-bottom));
-            display: flex; justify-content: center; gap: 10px; padding: 0 16px; pointer-events: none; }
-  .piu { pointer-events: auto; flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 52px;
-         padding: 0 18px; border: 0; border-radius: 99px; color: var(--onacc); background: var(--acc); font-weight: 600;
-         white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,.22); }
+  /* barra in basso ferma e sfocata come quella in alto: i pulsanti non coprono i titoli (v4) */
+  .con-piu main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .azioni { position: fixed; z-index: 15; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 10px;
+            padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--barra);
+            -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+            border-top: .5px solid var(--sep); }
+  .piu { flex: 1 1 0; max-width: 320px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px;
+         min-height: 50px; padding: 0 18px; border: 0; border-radius: 99px; color: var(--onacc); background: var(--acc);
+         font-weight: 600; white-space: nowrap; }
   .piu span { overflow: hidden; text-overflow: ellipsis; }
-  .piu.secondo { color: var(--acc); background: var(--card); }
+  .piu.secondo { color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); }
   .piu svg { flex: none; width: 18px; height: 18px; }
   .piu:active { opacity: .8; }
   .premibile { cursor: pointer; }
