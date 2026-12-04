@@ -263,6 +263,52 @@
   .esito.ok { color: var(--ok); } .esito.ko { color: var(--ko); }
   .capsula:disabled { opacity: .5; }
   .riassunto { padding: 12px 16px; }
+
+  /* ---------- v14: vetro azzurro ----------
+     Sfondo azzurro sfumato fermo, riquadri di vetro smerigliato (trasparenza + sfocatura + bordo chiaro + ombra morbida).
+     L'accento del ruolo (--acc) resta quello scelto in ⚙️. */
+  :root {
+    --ink: #0c1d36; --ink2: #56677f; --sep: rgba(60,95,150,.16); --premuto: rgba(255,255,255,.85);
+    --card: rgba(255,255,255,.58); --campo: rgba(255,255,255,.62); --barra: rgba(236,244,253,.62);
+    --bordo: rgba(255,255,255,.75); --anello: rgba(255,255,255,.95); --pieno: rgba(255,255,255,.92);
+    --ombra: 0 10px 30px rgba(28,72,140,.10), 0 1px 3px rgba(28,72,140,.06);
+    --r3: 20px; --r2: 14px;
+    --sf: radial-gradient(90% 55% at 0% 0%, #afcdfa 0%, transparent 70%),
+          radial-gradient(80% 50% at 100% 35%, #bde3fb 0%, transparent 70%),
+          radial-gradient(110% 55% at 40% 100%, #c7d3fb 0%, transparent 70%), #e7eff9;
+  }
+  [data-tema="scuro"] {
+    --ink: #eef4ff; --ink2: #9cadc6; --sep: rgba(160,190,240,.14); --premuto: rgba(255,255,255,.14);
+    --card: rgba(255,255,255,.07); --campo: rgba(255,255,255,.09); --barra: rgba(9,20,40,.6);
+    --bordo: rgba(255,255,255,.12); --anello: #0d1a30; --pieno: rgba(30,48,80,.95);
+    --ombra: 0 10px 30px rgba(0,0,0,.35);
+    --sf: radial-gradient(90% 55% at 0% 0%, #14366b 0%, transparent 65%),
+          radial-gradient(80% 50% at 100% 35%, #0d3554 0%, transparent 65%),
+          radial-gradient(110% 55% at 40% 100%, #1a2a5e 0%, transparent 65%), #060f1f;
+  }
+  body, [data-tema="scuro"] body { background: #edf3fb; }
+  [data-tema="scuro"] body { background: #060f1f; }
+  body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--sf); pointer-events: none; }
+  .gruppo, .tess, .testo-mail, .scritto, .scheletro {
+    background: var(--card); border: 1px solid var(--bordo); box-shadow: var(--ombra);
+    -webkit-backdrop-filter: blur(18px) saturate(160%); backdrop-filter: blur(18px) saturate(160%); }
+  .tess:active, button.riga:active, .premibile:active { background: var(--premuto); }
+  .nav.ombra { border-bottom-color: var(--bordo); }
+  .azioni { border-top: 1px solid var(--bordo); }
+  .trascina { background: transparent; }
+  .trascina.presa { background: var(--pieno); }
+  .colore { box-shadow: 0 0 0 3px var(--anello); }
+  .colore.scelto { box-shadow: 0 0 0 3px var(--anello), 0 0 0 5.5px var(--c); }
+  .segmenti button.scelto, [data-tema="scuro"] .segmenti button.scelto { background: var(--pieno); }
+  .interruttore, [data-tema="scuro"] .interruttore { background: rgba(110,135,175,.28); }
+  .icona { background: linear-gradient(150deg, color-mix(in srgb, var(--acc) 65%, #fff), var(--acc));
+           box-shadow: 0 6px 18px color-mix(in srgb, var(--acc) 35%, transparent); }
+  .piu:not(.secondo), .capsula { background: linear-gradient(150deg, color-mix(in srgb, var(--acc) 78%, #fff), var(--acc));
+           box-shadow: 0 6px 18px color-mix(in srgb, var(--acc) 30%, transparent); }
+  .piu.secondo, .mini, .tondo { border: 1px solid var(--bordo); background: var(--campo); }
+  .foglio { background: var(--barra); border: 1px solid var(--bordo); border-bottom: 0;
+            -webkit-backdrop-filter: blur(30px) saturate(160%); backdrop-filter: blur(30px) saturate(160%); }
+  .velo { background: rgba(10,25,50,.3); }
 </style>
 </head>
 <body>
