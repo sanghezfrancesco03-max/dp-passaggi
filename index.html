@@ -181,6 +181,18 @@
   .interruttore:checked, [data-tema="scuro"] .interruttore:checked { background: #34c759; }
   .interruttore:checked::after { transform: translateX(20px); }
   .spenta .nome { color: var(--ink2); font-weight: 400; }
+  /* v13: «Le tue schede», trascinare */
+  .trascina { position: relative; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+              background: var(--card); transition: background .2s; }
+  .trascina.luce { background: color-mix(in srgb, var(--acc) 12%, var(--card)); }
+  .trascina.presa { z-index: 5; border-radius: var(--r2); box-shadow: 0 8px 24px rgba(0,0,0,.22); transition: none; }
+  .trascina.presa .corpo { border-color: transparent; }
+  .trascino, .trascino * { cursor: grabbing !important; }
+  .maniglia { flex: none; width: 40px; height: 40px; margin-left: -8px; border: 0; background: none; color: var(--ink2);
+              touch-action: none; cursor: grab; }
+  .maniglia svg { width: 20px; height: 20px; }
+  .sez[data-sch] > .sez-t { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .capsula.largo { display: block; width: 100%; min-height: 50px; margin-top: 4px; }
   .rossa { justify-content: center; color: var(--ko); font-weight: 500; }
 
   .scheletro { height: 132px; border-radius: var(--r3); background: var(--card); opacity: .6; margin-bottom: 26px; }
@@ -201,6 +213,8 @@
          min-height: 50px; padding: 0 18px; border: 0; border-radius: 99px; color: var(--onacc); background: var(--acc);
          font-weight: 600; white-space: nowrap; }
   .piu span { overflow: hidden; text-overflow: ellipsis; }
+  .azioni.tre { gap: 8px; padding-left: 12px; padding-right: 12px; }   /* 3 pulsanti (dipendenti) in 375 px */
+  .tre .piu { padding: 0 8px; gap: 4px; font-size: 15px; } .tre .piu svg { width: 13px; height: 13px; }
   .piu.secondo { color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); }
   .piu svg { flex: none; width: 18px; height: 18px; }
   .piu:active { opacity: .8; }
@@ -284,19 +298,14 @@ var TESTO = { n: ['Normale', 1], g: ['Grande', 1.18], xg: ['Molto grande', 1.35]
 var ASPETTO = { auto: 'Automatico', chiaro: 'Chiaro', scuro: 'Scuro' };
 
 /* ---------- ruoli: colore e schede di partenza (titolo/nota diversi per ruolo dove serve) ---------- */
+/* v13 (4 dic 2026): due spazi. Dipendenti = tutto il lavoro del negozio, ognuno sceglie e ordina le sue schede;
+   Titolare = anche fatture, posta, ordini e incasso. I vecchi reparti (magazzino, negozio, cassa) sono diventati Dipendenti. */
 var RUOLI = [
-  { id: 'magazzino', ico: '📦', nome: 'Magazzino', chi: '📦 Magazzino', scrive: 1, cosa: 'Mancanze da guardare, merce da controllare', col: 'arancio',
-    schede: ['daVedere', 'daControllare', 'inArrivo', 'daOrdinare', 'inventario'],
+  { id: 'dipendenti', ico: '👥', nome: 'Dipendenti', chi: '👥 Dipendenti', scrive: 1, cosa: 'Il lavoro del negozio', col: 'arancio',
+    schede: ['promemoria', 'daVedere', 'daControllare', 'arrivata', 'piuChiesti', 'daOrdinare', 'inventario'],
     titoli: { daOrdinare: ['Già segnati da ordinare', 'Sono già in lista: non riscriverli.'] } },
-  { id: 'negozio', ico: '🛒', nome: 'Negozio', chi: '🛒 Negozio', scrive: 1, cosa: 'Cosa chiedono i clienti, merce arrivata', col: 'rosso',
-    schede: ['arrivata', 'piuChiesti', 'daOrdinare', 'inventario'],
-    titoli: { daOrdinare: ['Già segnati come finiti', 'Sono già in lista: non riscriverli.'] } },
-  { id: 'cassa', ico: '💶', nome: 'Cassa', chi: '💶 Cassa', scrive: 1, cosa: 'Cosa scrivere stasera', col: 'verde',
-    schede: ['promemoria', 'mancanzeOggi', 'piuChiesti'] },
-  { id: 'titolare', ico: '👔', nome: 'Titolare', chi: '👔 Titolare', scrive: 1, cosa: 'Da ordinare, problemi, incasso', col: 'indaco',
-    schede: ['daOrdinare', 'problemi', 'posta', 'avvisi', 'inArrivo', 'piuChiesti', 'incasso'] },
-  { id: 'pagamenti', ico: '💳', nome: 'Pagamenti', chi: '💳 Pagamenti', cosa: 'Ordini fatti, da abbinare alle fatture', col: 'blu',
-    schede: ['problemi', 'posta', 'ordini'] }
+  { id: 'titolare', ico: '👔', nome: 'Titolare', chi: '👔 Titolare', scrive: 1, cosa: 'Ordini, fatture, problemi, incasso', col: 'indaco',
+    schede: ['daOrdinare', 'problemi', 'posta', 'avvisi', 'ordini', 'inArrivo', 'piuChiesti', 'incasso'] }
 ];
 var SCHEDE = {   // tutte le schede: ogni ruolo può accenderne altre da ⚙️
   daVedere:      { t: 'Mancanze da guardare', f: function (t, n) { return mancanzeDaVedere(t, n); } },
@@ -329,11 +338,8 @@ var SCHEDE = {   // tutte le schede: ogni ruolo può accenderne altre da ⚙️
 var STATI = ['🟡 Ordinato', '🔵 Arrivato, da controllare', '🟢 Controllato, tutto ok', '🔴 Problema con la bolla'];
 var ORDINE = ['🟡 Da ordinare', '🟢 Ordinato', '⚪ Non si ordina'];
 var PUO = {
-  magazzino: { piu: ['finito', 'mancanza'], visto: 1, stati: STATI.slice(1) },
-  negozio:   { piu: ['finito', 'mancanza'], scaffali: 1 },
-  cassa:     { piu: ['incasso', 'mancanza'] },
-  titolare:  { piu: ['ordine', 'mancanza'], visto: 1, stati: STATI, ordine: 1, scaffali: 1, fattura: 1 },
-  pagamenti: { fattura: 1 }
+  dipendenti: { piu: ['mancanza', 'finito', 'incasso'], visto: 1, scaffali: 1, stati: STATI.slice(1) },
+  titolare:   { piu: ['ordine', 'mancanza'], visto: 1, stati: STATI, ordine: 1, scaffali: 1, fattura: 1 }
 };
 var PIU = { finito: 'Finito', mancanza: 'Mancanza', ordine: 'Ordine', incasso: 'Incasso' };
 function puo(x) { var r = ruolo(); return r ? (PUO[r.id] || {})[x] : null; }
@@ -344,7 +350,7 @@ var IMP = leggiImp();
 function leggiImp() { try { return JSON.parse(localStorage.getItem('dpImp')) || {}; } catch (e) { return {}; } }
 function salvaImp() { localStorage.setItem('dpImp', JSON.stringify(IMP)); }
 /* Schede che interessano solo ad alcuni ruoli (v5): gli altri non le vedono nemmeno in ⚙︎. */
-var SOLO = { incasso: ['titolare'], ordini: ['titolare', 'pagamenti'], posta: ['titolare', 'pagamenti'], avvisi: ['titolare'], inventario: ['magazzino', 'negozio', 'titolare'] };
+var SOLO = { incasso: ['titolare'], ordini: ['titolare'], posta: ['titolare'], avvisi: ['titolare'] };
 function perRuolo(id, r) { return SCHEDE[id] && (!SOLO[id] || SOLO[id].indexOf(r.id) >= 0); }
 function impRuolo(r) {
   var x = (IMP.ruoli = IMP.ruoli || {})[r.id] || {};
@@ -354,8 +360,7 @@ function impRuolo(r) {
   Object.keys(SCHEDE).forEach(function (id) { if (ci.indexOf(id) < 0 && perRuolo(id, r)) lista.push([id, 0]); });
   return { col: COLORI[x.col] ? x.col : r.col, schede: lista };
 }
-/* Nome della persona (v4): solo su questo telefono (dpNome), per riconoscersi in alto. Nel foglio resta il ruolo
-   (la colonna «Chi» ha un menu a tendina con i soli ruoli: scelta dell'utente, 1 dic 2026). */
+/* Nickname e colore della persona (dpNome): in alto nella app e, dalla v13, nel foglio in «Chi» (chiInvio). */
 var COL_IO = ['arancio', 'rosso', 'viola', 'blu', 'verde', 'marrone'];
 var IO = (function () { try { return JSON.parse(localStorage.getItem('dpNome')) || {}; } catch (e) { return {}; } })();
 function salvaIo() { localStorage.setItem('dpNome', JSON.stringify(IO)); }
@@ -378,6 +383,8 @@ function cambiaImp(r, fn) { var x = impRuolo(r); fn(x); IMP.ruoli[r.id] = x; sal
    solo dopo il PIN del titolare. PIN_T (PIN del titolare): sul telefono del titolare resta salvato (dpPinT, v12: aggiornando
    la app non si esce, si esce solo da ⚙︎ → Esci); su un telefono del personale resta solo in memoria. */
 var FISSO = localStorage.getItem('dpRuolo') || '', PIN_T = '', CASSA_T = null;
+if (/^(magazzino|negozio|cassa)$/.test(FISSO)) { FISSO = 'dipendenti'; localStorage.setItem('dpRuolo', FISSO); }   // v13
+else if (FISSO === 'pagamenti') { FISSO = ''; localStorage.removeItem('dpRuolo'); localStorage.removeItem('dpCodice'); }
 if (FISSO === 'titolare') PIN_T = localStorage.getItem('dpPinT') || '';
 function pinT(v) {
   PIN_T = v || '';
@@ -562,6 +569,7 @@ function mostraIncasso(cassa) {
     sezione('Ultimi giorni', ultimi.map(function (r) {
       return riga(quando(r.data), r.scontrini + ' scontrini', euro(r.incasso));
     }).join('') || riga('Nessun incasso scritto', '', ''));
+  if ($('incasso')) $('incasso').setAttribute('data-sch', 'incasso');   // resta spostabile anche ridisegnata
 }
 function chiediIncasso(pin) {
   if ($('erroreInc')) $('erroreInc').textContent = 'Controllo…';
@@ -676,18 +684,19 @@ function titoloGrande(ico, nome, sotto) {
     '</h1>' + (sotto ? '<p' + (sotto === SOTTO ? ' id="sottoT"' : '') + '>' + esc(sotto) + '</p>' : '') + '</div></div>';
 }
 function pagCodice() {
-  return titoloGrande('', 'Deter Point', PRIMA_V11 ? 'Ogni reparto ha il suo codice' : 'Benvenuto') +
+  return titoloGrande('', 'Deter Point', PRIMA_V11 ? 'Scrivi di nuovo il codice' : 'Benvenuto') +
     sezione('Il tuo codice', '<div class="pin"><input class="campo" id="codice" type="password" inputmode="numeric" ' +
       'autocomplete="off" maxlength="8" placeholder="Codice" aria-label="Il tuo codice"><button class="capsula" id="entraCodice">Entra</button>' +
       '<div class="errore" id="erroreCodice" role="status"></div></div>',
       (PRIMA_V11 ? 'La app è cambiata: scrivi una volta il codice nuovo. ' : '') +
-      'Te lo dà il titolare. Il codice decide il reparto: poi questo telefono si apre sempre lì.');
+      'Te lo dà il titolare. Dipendenti o titolare lo decide il codice: poi questo telefono si apre sempre lì.');
 }
 function entraCodice() {
   var c = $('codice').value.trim(); if (!c) return;
   $('erroreCodice').textContent = 'Controllo…';
   google.script.run.withSuccessHandler(function (r) {
-    var x = r && r.ok && RUOLI.filter(function (y) { return y.chi === r.chi; })[0];
+    var chi = r && /Cassa|Negozio|Magazzino/.test(r.chi) ? '👥 Dipendenti' : r && r.chi;
+    var x = r && r.ok && RUOLI.filter(function (y) { return y.chi === chi; })[0];
     if (!x) { if ($('erroreCodice')) { $('erroreCodice').textContent = r && r.errore || 'Codice sbagliato.'; $('codice').value = ''; } return; }
     FISSO = RUOLO = x.id; PRIMA_V11 = false; localStorage.setItem('dpRuolo', FISSO);
     if (x.id === 'titolare') pinT(c); else localStorage.setItem('dpCodice', c);
@@ -715,12 +724,14 @@ function salvaNome() {
   var n = pulisciNome($('nomePrimo').value), sc = document.querySelector('#pagina .colore.scelto');
   if (!n) { $('erroreNome').textContent = 'Scrivi il tuo nickname.'; $('nomePrimo').focus(); return; }
   if (!sc) { $('erroreNome').textContent = 'Scegli un colore.'; return; }
-  IO.n = n; IO.c = sc.dataset.ioCol; salvaIo(); RUOLO = FISSO; vai('ruolo');
+  IO.n = n; IO.c = sc.dataset.ioCol; salvaIo(); RUOLO = FISSO;
+  var r = ruolo(); if (r && !(IMP.ruoli && IMP.ruoli[r.id] && IMP.ruoli[r.id].schede)) { ORG_DA = 'primo'; return vai('org'); }
+  vai('ruolo');
 }
 function pagRuoli() {
   var f = RUOLI.filter(function (x) { return x.id === FISSO; })[0];
   if (!f) return pagCodice();
-  return titoloGrande('', 'Deter Point', f ? 'Altri reparti' : 'Chi sei?') + sezione('', RUOLI.map(function (r) {
+  return titoloGrande('', 'Deter Point', 'Spazi') + sezione('', RUOLI.map(function (r) {
     var c = COLORI[impRuolo(r).col];
     return '<button class="riga" data-ruolo="' + r.id + '"><div class="corpo"><div class="icona picc" style="background:' +
       c.l + '">' + r.ico + '</div><div class="testo"><div class="nome">' + r.nome + '</div><div class="sotto">' +
@@ -736,17 +747,20 @@ function inBreve(r) {
   var oggi = n(D.mancanze, function (m) { return m.data === D.oggi; });
   var prob = n(D.arrivi, problemi);
   var T = {
-    magazzino: [[n(D.mancanze, function (m) { return recente(m.data, 14) && !/Sì/.test(m.visto); }), 'mancanze da guardare', 'daVedere'],
-                [n(D.arrivi, daControllare), 'arrivi da controllare', 'daControllare']],
-    negozio:   [[n(D.arrivi, function (a) { return daScaffale(a) && !a.scaffali; }), 'da portare sugli scaffali', 'arrivata'],
-                [oggi, "chiesti oggi, non c'erano", 'piuChiesti']],
-    cassa:     [[D.cassaOggi ? 0 : 'Da fare', 'incasso di stasera', 'promemoria'], [oggi, 'mancanze scritte oggi', 'mancanzeOggi']],
-    titolare:  [[n(D.sottoscorta, function (s) { return /Da ordinare/.test(s.ordine) || !s.ordine; }), 'da ordinare', 'daOrdinare'],
-                [prob, 'problemi con le bolle', 'problemi']],
-    pagamenti: [[prob, 'problemi con le bolle', 'problemi'],
-                [n(D.arrivi, function (a) { return !a.fattura && recente(a.data, 28); }), 'fatture da abbinare', 'ordini']]
+    dipendenti: [[n(D.mancanze, function (m) { return recente(m.data, 14) && !/Sì/.test(m.visto); }), 'mancanze da guardare', 'daVedere'],
+                 [n(D.arrivi, daControllare), 'arrivi da controllare', 'daControllare'],
+                 [n(D.arrivi, function (a) { return daScaffale(a) && !a.scaffali; }), 'da portare sugli scaffali', 'arrivata'],
+                 [D.cassaOggi ? 0 : 'Da fare', 'incasso di stasera', 'promemoria'],
+                 [oggi, "chiesti oggi, non c'erano", 'piuChiesti']],
+    titolare:   [[n(D.sottoscorta, function (s) { return /Da ordinare/.test(s.ordine) || !s.ordine; }), 'da ordinare', 'daOrdinare'],
+                 [prob, 'problemi con le bolle', 'problemi'],
+                 [n(D.arrivi, function (a) { return !a.fattura && recente(a.data, 28); }), 'fatture da abbinare', 'ordini']]
   }[r.id];
   if (!T) return '';
+  var ordine = impRuolo(r).schede.filter(function (s) { return s[1]; }).map(function (s) { return s[0]; });
+  T = T.filter(function (t) { return ordine.indexOf(t[2]) >= 0; })
+    .sort(function (a, b) { return ordine.indexOf(a[2]) - ordine.indexOf(b[2]); }).slice(0, 2);
+  if (!T.length) return '';
   return '<div class="breve">' + T.map(function (t) {
     var tit = ((r.titoli || {})[t[2]] || [SCHEDE[t[2]].t])[0], zero = t[0] === 0;
     return '<button class="tess' + (zero ? ' fatto' : '') + '" data-vai="' + idSez(tit) + '"><b>' + (zero ? '✓' : esc(t[0])) +
@@ -763,9 +777,10 @@ function pagRuolo(r) {
   var accese = x.schede.filter(function (s) { return s[1]; });
   return titoloGrande(r.ico, r.nome, sotto) + inBreve(r) + accese.map(function (s) {
     var t = (r.titoli || {})[s[0]] || [SCHEDE[s[0]].t, ''];
-    return SCHEDE[s[0]].f(t[0], t[1]);
-  }).join('') + (accese.length ? '' : sezione('', riga('Nessuna scheda accesa', 'Accendile da Impostazioni, in alto a destra.', ''))
-    .replace('<h2 class="sez-t"></h2>', ''));
+    return SCHEDE[s[0]].f(t[0], t[1]).replace('<section class="sez', '<section data-sch="' + s[0] + '" class="sez');
+  }).join('') + sezione('', (accese.length ? '' : riga('Nessuna scheda da vedere', 'Scegli quali vedere qui sotto.', '')) +
+    '<button class="riga" id="sistema"><div class="corpo"><div class="testo"><div class="nome">Sistema le schede</div></div>' +
+    FRECCIA + '</div></button>', 'Oppure tieni premuto il titolo di una scheda.').replace('<h2 class="sez-t"></h2>', '');
 }
 function segmenti(nome, valori, scelto) {
   return '<div class="segmenti" role="radiogroup">' + Object.keys(valori).map(function (k) {
@@ -779,35 +794,99 @@ function pagImp(r) {
   return titoloGrande(r.ico, 'Impostazioni', r.nome) +
     (r.id === FISSO ? sezione('Nickname e colore', '<div class="pin"><input class="campo" id="nomeImp" maxlength="20" autocomplete="nickname" ' +
       'placeholder="Nickname" aria-label="Il tuo nickname" value="' + esc(IO.n || '') + '">' + pallini(IO.c || 'arancio', 1) + '</div>',
-      'Si vede in alto nella app. Nel foglio resta il ruolo.') : '') +
+      'Si vede in alto nella app e nel foglio, in «Chi», accanto a quello che scrivi.') : '') +
     sezione('Colore di ' + r.nome, '<div class="colori">' + Object.keys(COLORI).map(function (k) {
       var c = COLORI[k];
       return '<button class="colore' + (k === x.col ? ' scelto' : '') + '" style="--c:' + c.l + '" data-colore="' + k +
         '" aria-label="' + c.nome + '" aria-pressed="' + (k === x.col) + '"></button>';
-    }).join('') + '</div>', 'Ogni ruolo ha il suo colore: così capisci subito in che pagina sei.') +
+    }).join('') + '</div>', 'Ogni spazio ha il suo colore: così capisci subito dove sei.') +
     sezione('Grandezza del testo', segmenti('testo', TESTO, IMP.testo || 'n') +
       '<div class="prova">Dixan liquido lavatrice · ×5</div>', 'Vale per tutto il telefono.') +
     sezione('Aspetto', segmenti('aspetto', ASPETTO, IMP.aspetto || 'auto'),
       'Automatico segue il telefono: chiaro di giorno, scuro se il telefono è scuro.') +
-    sezione('Schede', x.schede.map(function (s, i) {
-      var t = ((r.titoli || {})[s[0]] || [SCHEDE[s[0]].t])[0];
-      return '<div class="riga' + (s[1] ? '' : ' spenta') + '"><div class="corpo">' +
-        '<input type="checkbox" class="interruttore" data-accendi="' + s[0] + '"' + (s[1] ? ' checked' : '') +
-        ' aria-label="Mostra ' + esc(t) + '"><div class="testo"><div class="nome">' + esc(t) + '</div></div>' +
-        '<div class="sposta"><button data-su="' + i + '" aria-label="Sposta su"' + (i ? '' : ' disabled') + '>↑</button>' +
-        '<button data-giu="' + i + '" aria-label="Sposta giù"' + (i < n - 1 ? '' : ' disabled') + '>↓</button></div></div></div>';
-    }).join(''), 'Le schede spente non compaiono. Con ↑ ↓ cambi l\'ordine.') +
+    sezione('Schede', '<button class="riga" id="sistema"><div class="corpo"><div class="testo"><div class="nome">Sposta e nascondi</div>' +
+      '<div class="sotto">' + x.schede.filter(function (s) { return s[1]; }).length + ' di ' + n + ' in pagina</div></div>' + FRECCIA +
+      '</div></button>', '') +
     (r.id === FISSO ? sezione('Questo telefono', (FISSO === 'titolare' ?
-      riga('Si apre sempre in ' + r.nome, 'Per vedere gli altri reparti: «‹ Ruoli» in alto.', '') : '') +
+      riga('Si apre sempre in ' + r.nome, 'Per vedere lo spazio dei dipendenti: «‹ Spazi» in alto.', '') : '') +
       '<button class="riga" id="cambiaCodice"><div class="corpo rossa">Esci</div></button>',
-      'Resti dentro anche se chiudi o aggiorni la app. Esci solo su un telefono non tuo o per cambiare reparto.') : '') +
+      'Resti dentro anche se chiudi o aggiorni la app. Esci solo su un telefono non tuo.') : '') +
     sezione('', '<button class="riga" id="ripristina"><div class="corpo rossa">Ripristina ' + esc(r.nome) + '…</div></button>',
       'Rimette colore e schede di ' + r.nome + ' come all\'inizio.').replace('<h2 class="sez-t"></h2>', '');
 }
 
+/* «Le tue schede» (v13): tieni premuto e trascina per spostare (o dalla maniglia ≡), l'interruttore nasconde.
+   Ci si arriva da «Sistema le schede» in fondo alla pagina, tenendo premuto il titolo di una scheda, da ⚙︎ e la prima volta. */
+var ORG_DA = '', ORG_LUCE = '';
+function pagOrg(r) {
+  var x = impRuolo(r), primo = ORG_DA === 'primo';
+  return titoloGrande(r.ico, 'Le tue schede', primo ? 'Scegli cosa vedere nella tua pagina' : r.nome) +
+    sezione('', x.schede.map(function (s) {
+      var t = ((r.titoli || {})[s[0]] || [SCHEDE[s[0]].t])[0];
+      return '<div class="riga trascina' + (s[1] ? '' : ' spenta') + (s[0] === ORG_LUCE ? ' luce' : '') + '" data-sch="' + s[0] + '">' +
+        '<div class="corpo"><button class="maniglia" aria-label="Sposta ' + esc(t) + ' (frecce su e giù)"><svg viewBox="0 0 18 18" ' +
+        'aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>' +
+        '<div class="testo"><div class="nome">' + esc(t) + '</div>' + (s[1] ? '' : '<div class="sotto">Nascosta</div>') + '</div>' +
+        '<input type="checkbox" class="interruttore" data-accendi="' + s[0] + '"' + (s[1] ? ' checked' : '') +
+        ' aria-label="Mostra ' + esc(t) + '"></div></div>';
+    }).join(''), 'Tieni premuto e trascina per cambiare l\'ordine. Con l\'interruttore la scheda sparisce dalla pagina; ' +
+      'la riaccendi quando vuoi.').replace('<h2 class="sez-t"></h2>', '') +
+    '<button class="capsula largo" id="orgFatto">Fatto</button>';
+}
+function orgFatto() { var p = ORG_DA === 'imp' ? 'imp' : 'ruolo'; ORG_DA = ''; ORG_LUCE = ''; vai(p); }
+function orgSalva() {
+  var ids = [].map.call(document.querySelectorAll('#pagina .trascina'), function (e) { return e.dataset.sch; });
+  cambiaImp(ruolo(), function (x) { x.schede.sort(function (a, b) { return ids.indexOf(a[0]) - ids.indexOf(b[0]); }); });
+}
+var TIENI = null, PRESA = null;
+function prendi(el, y, id) {
+  TIENI = null; PRESA = { el: el, y0: y, top0: el.offsetTop, id: id };
+  el.classList.add('presa'); document.body.classList.add('trascino');
+  if (navigator.vibrate) navigator.vibrate(12);
+}
+function muovi(y) {
+  var el = PRESA.el, prima, dopo, n = 50;
+  var centro = function (e) { var b = e.getBoundingClientRect(); return b.top + b.height / 2; };
+  while (n--) {   // anche un gesto veloce salta più righe in un colpo
+    prima = el.previousElementSibling; dopo = el.nextElementSibling;
+    if (prima && prima.classList.contains('trascina') && y < centro(prima)) el.parentNode.insertBefore(el, prima);
+    else if (dopo && dopo.classList.contains('trascina') && y > centro(dopo)) el.parentNode.insertBefore(dopo, el);
+    else break;
+  }
+  el.style.transform = 'translateY(' + (y - PRESA.y0 - (el.offsetTop - PRESA.top0)) + 'px)';
+}
+function lascia() {
+  var el = PRESA.el; PRESA = null;
+  el.classList.remove('presa'); el.style.transform = ''; document.body.classList.remove('trascino');
+  orgSalva();
+}
+document.addEventListener('pointerdown', function (e) {
+  if (e.button > 0 || PRESA) return;
+  var tr = VISTA === 'org' && e.target.closest('.trascina'), tit = VISTA === 'ruolo' && e.target.closest('.sez[data-sch] > .sez-t');
+  if (!tr && !tit) return;
+  if (tr && e.target.closest('.maniglia')) { e.preventDefault(); prendi(tr, e.clientY, e.pointerId); return; }
+  if (tr && e.target.closest('.interruttore')) return;
+  TIENI = { x: e.clientX, y: e.clientY, t: setTimeout(function () {
+    if (!TIENI) return;
+    if (tr) prendi(tr, TIENI.y, e.pointerId);
+    else { TIENI = null; if (navigator.vibrate) navigator.vibrate(12); ORG_DA = 'ruolo'; ORG_LUCE = tit.parentNode.dataset.sch; vai('org'); }
+  }, 450) };
+});
+document.addEventListener('pointermove', function (e) {
+  if (TIENI && Math.abs(e.clientX - TIENI.x) + Math.abs(e.clientY - TIENI.y) > 10) { clearTimeout(TIENI.t); TIENI = null; }
+  if (TIENI) TIENI.y = e.clientY;
+  if (PRESA) { e.preventDefault(); muovi(e.clientY); }
+});
+['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () {
+  if (TIENI) { clearTimeout(TIENI.t); TIENI = null; }
+  if (PRESA) lascia();
+}); });
+document.addEventListener('touchmove', function (e) { if (PRESA) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', function (e) { if (e.target.closest('.trascina, .sez[data-sch] > .sez-t')) e.preventDefault(); });
+
 function disegna() {
   var r = ruolo();
-  if (!r) VISTA = ''; else if (VISTA !== 'imp') VISTA = 'ruolo';
+  if (!r) VISTA = ''; else if (VISTA !== 'imp' && VISTA !== 'org') VISTA = 'ruolo';
   applicaTema();
   var fisso = RUOLI.filter(function (x) { return x.id === FISSO; })[0];
   POSTA_CHIEDI = false;
@@ -819,17 +898,20 @@ function disegna() {
     return;
   }
   $('indietro').hidden = (!r && !fisso) || (VISTA === 'ruolo' && RUOLO === FISSO && FISSO !== 'titolare' && !PIN_T);
-  $('indietroT').textContent = VISTA === 'imp' ? r.nome : r ? 'Ruoli' : fisso ? fisso.nome : '';
+  if (VISTA === 'org') $('indietro').hidden = ORG_DA === 'primo';
+  $('indietroT').textContent = VISTA === 'imp' ? r.nome : VISTA === 'org' ? (ORG_DA === 'imp' ? 'Impostazioni' : r.nome) :
+    r ? 'Spazi' : fisso ? fisso.nome : '';
   $('impostazioni').hidden = VISTA !== 'ruolo';
-  $('aggiorna').hidden = VISTA === 'imp';
-  $('navT').textContent = VISTA === 'imp' ? 'Impostazioni' : r ? r.nome : 'Deter Point';
-  $('pagina').innerHTML = VISTA === 'imp' ? pagImp(r) : r ? pagRuolo(r) : pagRuoli();
+  $('aggiorna').hidden = VISTA === 'imp' || VISTA === 'org';
+  $('navT').textContent = VISTA === 'imp' ? 'Impostazioni' : VISTA === 'org' ? 'Le tue schede' : r ? r.nome : 'Deter Point';
+  $('pagina').innerHTML = VISTA === 'imp' ? pagImp(r) : VISTA === 'org' ? pagOrg(r) : r ? pagRuolo(r) : pagRuoli();
   var bottoni = VISTA === 'ruolo' && (!titolare() || PIN_T) ? puo('piu') || [] : [];
   $('azioni').innerHTML = bottoni.map(function (b, i) {
     return '<button class="piu' + (i ? ' secondo' : '') + '" data-piu="' + b + '"><svg viewBox="0 0 18 18" aria-hidden="true">' +
       '<path d="M9 2v14M2 9h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg><span>' +
       PIU[b] + '</span></button>';
   }).join('');
+  $('azioni').classList.toggle('tre', bottoni.length > 2);
   $('azioni').hidden = !bottoni.length || !DATI; document.body.classList.toggle('con-piu', bottoni.length > 0);
   mostraStato();
   if (DATI) caricaMiniature();
@@ -863,7 +945,7 @@ function carica(fresco) {
       CARICO = false;
       var uguale = senzaOra(d) === senzaOra(DATI);
       salvaDati(d);
-      if (VISTA === 'imp' || (uguale && !INVII)) mostraStato(); else disegna();
+      if (VISTA === 'imp' || VISTA === 'org' || (uguale && !INVII)) mostraStato(); else disegna();
     })
     .withFailureHandler(function (e) {
       CARICO = false;
@@ -919,6 +1001,9 @@ function pinP() { return localStorage.getItem('dpCodice') || ''; }
 /* Col PIN del titolare dentro un altro reparto si scrive come Titolare, col suo PIN (v6: prima chiedeva il PIN del personale). */
 function conT() { return titolare() || (!!PIN_T && RUOLO !== FISSO); }
 function chiScrive() { return conT() ? '👔 Titolare' : ruolo().chi; }
+/* v13: al server va lo spazio (lo ricontrolla dal codice) e il nickname, che finisce nel foglio in «Chi». Col PIN del
+   titolare sul telefono di un dipendente il nickname non si manda: non è lui a scrivere. */
+function chiInvio() { var t = conT(); return { r: chiScrive(), n: t === (FISSO === 'titolare') ? IO.n || '' : '' }; }
 function pinSalvato() { return conT() ? PIN_T : pinP(); }
 function ricordaPin(pin) { if (conT()) pinT(pin); else localStorage.setItem('dpCodice', pin); }
 function dimenticaPin() { if (conT()) pinT(''); else localStorage.removeItem('dpCodice'); }
@@ -1147,7 +1232,7 @@ function salvaFoglio() {
       setTimeout(function () { if (FOGLIO === f) chiudiFoglio(); disegna(); }, 700);
     });
   });
-  var chi = chiScrive(), foto = f.foto ? { b64: f.foto.split(',')[1] } : null;
+  var chi = chiInvio(), chiR = chi.n || chi.r, foto = f.foto ? { b64: f.foto.split(',')[1] } : null;
   var ottimista = !$('bloccoPin') || $('bloccoPin').hidden;   // PIN già salvato sul telefono: non serve aspettare
   function via() { $('salva').disabled = true; esito('Salvo…'); }
   /* Con il PIN già salvato il foglio si chiude subito e la riga compare nella lista (dati provvisori); il server
@@ -1176,20 +1261,20 @@ function salvaFoglio() {
     var prodotto = $('prodotto').value.trim();
     if (!prodotto) return manca('Scrivi il prodotto.', 'prodotto');
     parti(function (c) { c.aggiungiMancanza(pin, { chi: chi, prodotto: prodotto, volte: f.volte, foto: foto, id: f.id }); },
-      function (d, oggi) { d.mancanze.push({ r: 0, k: '', data: oggi, chi: chi, prodotto: prodotto, volte: f.volte, visto: '',
+      function (d, oggi) { d.mancanze.push({ r: 0, k: '', data: oggi, chi: chiR, prodotto: prodotto, volte: f.volte, visto: '',
         foto: f.foto ? { foto: f.foto } : '' }); });
   } else if (f.tipo === 'finito') {
     var p = $('prodotto').value.trim(), pezzi = $('pezzi').value.trim();
     if (!p) return manca('Scrivi il prodotto.', 'prodotto');
     if (!/^\d{1,4}$/.test(pezzi)) return manca('Scrivi quanti pezzi restano (0 se è finito).', 'pezzi');
     parti(function (c) { c.aggiungiFinito(pin, { chi: chi, prodotto: p, pezzi: Number(pezzi), id: f.id }); },
-      function (d, oggi) { d.sottoscorta.push({ r: 0, k: '', data: oggi, chi: chi, prodotto: p, pezzi: Number(pezzi), ordine: '🟡 Da ordinare' }); });
+      function (d, oggi) { d.sottoscorta.push({ r: 0, k: '', data: oggi, chi: chiR, prodotto: p, pezzi: Number(pezzi), ordine: '🟡 Da ordinare' }); });
   } else if (f.tipo === 'ordine') {
     var forn = $('fornitore').value.trim(), cosa = $('cosa').value.trim(), arriva = $('arriva').value;
     if (!forn) return manca('Scrivi il fornitore.', 'fornitore');
     if (!cosa) return manca('Scrivi cosa hai ordinato.', 'cosa');
     parti(function (c) { c.aggiungiOrdine(pin, { chi: chi, fornitore: forn, cosa: cosa, arriva: arriva, id: f.id }); },
-      function (d, oggi) { d.arrivi.push({ r: 0, k: '', data: oggi, chi: chi, fornitore: forn, cosa: cosa, arriva: arriva,
+      function (d, oggi) { d.arrivi.push({ r: 0, k: '', data: oggi, chi: chiR, fornitore: forn, cosa: cosa, arriva: arriva,
         stato: '🟡 Ordinato', problema: '', foto: '', scaffali: '', fattura: '' }); });
   } else if (f.tipo === 'incasso') {
     var n = leggiEuro($('euro').value), sc = $('scontrini').value.trim();
@@ -1233,13 +1318,14 @@ function tocca(campo, r, k) {
     else { TOCCATE[chiave] = 'err'; if (r2.errore) alert(r2.errore); }
     disegna();
   }).withFailureHandler(function () { INVII--; if (TOCCHI[chiave] === n) TOCCATE[chiave] = 'err'; disegna(); });
-  if (campo === 'visto') chiama.segnaVisto(pin, chiScrive(), r, k, si);
-  else chiama.segnaArrivo(pin, { chi: chiScrive(), riga: r, firma: k, campo: campo, si: si });
+  if (campo === 'visto') chiama.segnaVisto(pin, chiInvio(), r, k, si);
+  else chiama.segnaArrivo(pin, { chi: chiInvio(), riga: r, firma: k, campo: campo, si: si });
 }
 
 /* ---------- ruoli: il telefono ha il suo; gli altri reparti solo col PIN del titolare ---------- */
 function indietro() {
   if (VISTA === 'imp') return vai('ruolo');
+  if (VISTA === 'org') return orgFatto();
   if (!ruolo()) {   // elenco dei reparti → torna al ruolo del telefono e richiude
     RUOLO = FISSO; if (FISSO !== 'titolare') PIN_T = ''; CASSA_T = null; POSTA_T = null; POSTA_ERR = ''; return vai('ruolo');
   }
@@ -1356,7 +1442,7 @@ function invInvia() {
       else invPresto(60000);
     }
     invStato();
-  }).scriviConteggi(pin, chiScrive(), INV.lotto);
+  }).scriviConteggi(pin, chiInvio(), INV.lotto);
 }
 addEventListener('online', function () { if (invInCoda()) invPresto(500); });
 function invAnagrafica() {   // nomi dei prodotti e sessioni già usate, dal foglio (restano sul telefono per quando manca la rete)
@@ -1364,7 +1450,7 @@ function invAnagrafica() {   // nomi dei prodotti e sessioni già usate, dal fog
   google.script.run.withSuccessHandler(function (r) {
     if (!r || !r.anagrafica) return;
     INV.ana = r.anagrafica; INV.sessioni = r.sessioni || []; invSalva(); invLista();
-  }).getInventario(pin, chiScrive(), INV.sessione, false);
+  }).getInventario(pin, chiInvio(), INV.sessione, false);
 }
 function invSuggerimenti(id, lista) { var o = {}; lista.forEach(function (x) { if (x) o[x] = 1; }); return suggerimenti(id, o); }
 function foglioInventario() {
@@ -1446,14 +1532,12 @@ document.addEventListener('click', function (e) {
   else if (t.id === 'cambiaCodice') { cambiaCodice(); }
   else if (t.id === 'entraCodice') { entraCodice(); }
   else if (t.id === 'salvaNome') { salvaNome(); }
+  else if (t.id === 'sistema') { ORG_DA = VISTA; ORG_LUCE = ''; vai('org'); }
+  else if (t.id === 'orgFatto') { orgFatto(); }
   else if (t.id === 'vediIncasso') { var p = $('pin').value.trim(); if (p) chiediIncasso(p); }
   else if (d.colore) { cambiaImp(r, function (x) { x.col = d.colore; }); disegna(); }
   else if (d.testo) { IMP.testo = d.testo; salvaImp(); disegna(); }
   else if (d.aspetto) { IMP.aspetto = d.aspetto; salvaImp(); disegna(); }
-  else if (d.su || d.giu) {
-    var i = +(d.su || d.giu), j = d.su ? i - 1 : i + 1;
-    cambiaImp(r, function (x) { var s = x.schede; var tmp = s[i]; s[i] = s[j]; s[j] = tmp; }); disegna();
-  }
   else if (t.id === 'ripristina') {
     if (confirm('Rimettere colore e schede di ' + r.nome + ' come all\'inizio?')) { delete IMP.ruoli[r.id]; salvaImp(); disegna(); }
   }
@@ -1479,6 +1563,13 @@ document.addEventListener('keydown', function (e) {
   else if (e.key === 'Enter' && id === 'pinEntra') entraTitolare();
   else if (e.key === 'Enter' && id === 'codice') entraCodice();
   else if (e.key === 'Enter' && id === 'nomePrimo') { e.target.blur(); }
+  else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.classList.contains('maniglia')) {
+    e.preventDefault();
+    var el = e.target.closest('.trascina'), al = e.key === 'ArrowUp' ? el.previousElementSibling : el.nextElementSibling;
+    if (!al || !al.classList.contains('trascina')) return;
+    if (e.key === 'ArrowUp') el.parentNode.insertBefore(el, al); else el.parentNode.insertBefore(al, el);
+    e.target.focus(); orgSalva();
+  }
   else if (e.key === 'Enter' && id === 'pinPosta') $('vediPosta').click();
   else if (e.key === 'Enter' && FOGLIO && e.target.tagName === 'INPUT') {
     e.preventDefault();
