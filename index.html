@@ -12,6 +12,7 @@
 <link rel="apple-touch-icon" href="icona.png">
 <script src="ponte.js"></script>
 <script src="scanner.js"></script>
+<script src="notifiche-config.js"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -753,6 +754,7 @@ function entraCodice() {
 }
 function cambiaCodice() {   // «Esci» (v12): l'unico modo di uscire. Nickname e colore restano sul telefono.
   if (!confirm('Vuoi uscire? Per rientrare servirà di nuovo il codice.')) return;
+  if (NOTIF.on) { mandaIscrizione('', function () {}); NOTIF.on = 0; NOTIF.tok = ''; salvaNotif(); }   // fuori = niente notifiche
   pinT(''); localStorage.removeItem('dpCodice'); localStorage.removeItem('dpRuolo');
   FISSO = RUOLO = ''; PIN_T = ''; CASSA_T = null; POSTA_T = null; POSTA_ERR = ''; vai('');
 }
@@ -851,6 +853,7 @@ function pagImp(r) {
       '<div class="prova">Dixan liquido lavatrice · ×5</div>', 'Vale per tutto il telefono.') +
     sezione('Aspetto', segmenti('aspetto', ASPETTO, IMP.aspetto || 'auto'),
       'Automatico segue il telefono: chiaro di giorno, scuro se il telefono è scuro.') +
+    (r.id === FISSO ? sezNotifiche() : '') +
     sezione('Schede', '<button class="riga" id="sistema"><div class="corpo"><div class="testo"><div class="nome">Sposta e nascondi</div>' +
       '<div class="sotto">' + x.schede.filter(function (s) { return s[1]; }).length + ' di ' + n + ' in pagina</div></div>' + FRECCIA +
       '</div></button>', '') +
@@ -1050,7 +1053,126 @@ function conT() { return titolare() || (!!PIN_T && RUOLO !== FISSO); }
 function chiScrive() { return conT() ? '👔 Titolare' : ruolo().chi; }
 /* v13: al server va lo spazio (lo ricontrolla dal codice) e il nickname, che finisce nel foglio in «Chi». Col PIN del
    titolare sul telefono di un dipendente il nickname non si manda: non è lui a scrivere. */
-function chiInvio() { var t = conT(); return { r: chiScrive(), n: t === (FISSO === 'titolare') ? IO.n || '' : '' }; }
+function chiInvio() { var t = conT(); return { r: chiScrive(), n: t === (FISSO === 'titolare') ? IO.n || '' : '', d: idTel() }; }
+
+/* =====  Notifiche (dic 2026): Android, solo dall'icona «Deter tools» (pagina GitHub con notifiche-config.js e sw.js).  =====
+   dpTel = id di questo telefono (chi scrive non riceve la sua notifica); dpNotif = { on, tipi: { tipo: 1/0 }, tok, d }.
+   L'elenco dei tipi per spazio è uguale a TIPI_PUSH in Codice.gs. */
+function idTel() {
+  var x = localStorage.getItem('dpTel');
+  if (!x) { x = (Date.now().toString(36) + Math.random().toString(36).slice(2, 12)).slice(0, 20); localStorage.setItem('dpTel', x); }
+  return x;
+}
+var TIPI_NOTIF = [   // [tipo, nome, spiegazione, acceso di base per Dipendenti (d) / Titolare (t), '' = non arriva]
+  ['mancanza', 'Mancanze nuove', 'Un cliente ha chiesto una cosa che non c\'era', 'd1 t1'],
+  ['finito', 'Da ordinare', 'Qualcuno ha segnato un prodotto finito', 'd1 t1'],
+  ['ordine', 'Ordini in arrivo', 'Il titolare ha fatto un ordine', 'd1'],
+  ['arrivato', 'Merce arrivata', 'Da controllare in magazzino', 'd1 t0'],
+  ['controllato', 'Arrivi controllati', 'Merce controllata, tutto ok', 'd0 t1'],
+  ['problema', 'Problemi con le bolle', 'Qualcosa non torna in un arrivo', 'd1 t1'],
+  ['incasso', 'Incasso della sera', 'Quando la cassa scrive l\'incasso (senza importo)', 't1'],
+  ['fattura', 'Fatture per mail', 'Entro 1–2 minuti dall\'arrivo, dalle 7 alle 22', 't1'],
+  ['mail', 'Mail dei fornitori', 'Entro 1–2 minuti dall\'arrivo, dalle 7 alle 22', 't1']
+];
+var NOTIF = (function () { try { return JSON.parse(localStorage.getItem('dpNotif')) || {}; } catch (e) { return {}; } })();
+var NOTIF_MSG = '', NOTIF_VA = false;
+function salvaNotif() { localStorage.setItem('dpNotif', JSON.stringify(NOTIF)); }
+function tipiMiei() {   // tipi che questo telefono può ricevere, con lo stato (scelta del telefono o quello di base)
+  var l = FISSO === 'titolare' ? 't' : 'd', sc = NOTIF.tipi || {};
+  return TIPI_NOTIF.filter(function (x) { return x[3].indexOf(l) >= 0; }).map(function (x) {
+    return { k: x[0], nome: x[1], sotto: x[2], on: sc[x[0]] != null ? !!sc[x[0]] : x[3].indexOf(l + '1') >= 0 };
+  });
+}
+function pushOk() { return !!(window.DP_FIREBASE && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window); }
+function codiceTel() { return FISSO === 'titolare' ? PIN_T : pinP(); }   // sempre il codice del telefono, non quello prestato
+function chiTel() { return { r: FISSO === 'titolare' ? '👔 Titolare' : '👥 Dipendenti', n: IO.n || '', d: idTel() }; }
+function caricaJs(src) {
+  return new Promise(function (ok, ko) {
+    var s = document.createElement('script'); s.src = src; s.onload = ok;
+    s.onerror = function () { ko(new Error('Non riesco a scaricare i pezzi delle notifiche: controlla la rete.')); };
+    document.head.appendChild(s);
+  });
+}
+function tokenTel() {   // iscrive il telefono al servizio di Google (Firebase) e torna il suo token
+  if (window.DP_FIREBASE.prova) return Promise.resolve('prova-token-' + idTel());   // prova sul computer
+  var reg, v = 'https://www.gstatic.com/firebasejs/10.14.1/';
+  return navigator.serviceWorker.register('sw.js').then(function (r) { reg = r; return navigator.serviceWorker.ready; })
+    .then(function () { return window.firebase && firebase.messaging ? 0 : caricaJs(v + 'firebase-app-compat.js').then(function () {
+      return caricaJs(v + 'firebase-messaging-compat.js'); }); })
+    .then(function () {
+      if (!firebase.apps.length) firebase.initializeApp(DP_FIREBASE.config);
+      return firebase.messaging().getToken({ vapidKey: DP_FIREBASE.vapid, serviceWorkerRegistration: reg });
+    });
+}
+function mandaIscrizione(token, fatto) {   // al server: token + tipi accesi (token '' = togli il telefono)
+  var tipi = tipiMiei().filter(function (x) { return x.on; }).map(function (x) { return x.k; });
+  google.script.run.withSuccessHandler(function (r) { fatto(r && r.ok ? null : (r && r.errore) || 'Non riesco a salvare.', r); })
+    .withFailureHandler(function () { fatto('Non riesco a collegarmi. Riprova.'); })
+    .iscriviNotifiche(codiceTel(), chiTel(), { token: token, tipi: tipi });
+}
+function attivaNotifiche() {
+  NOTIF_VA = true; NOTIF_MSG = 'Attivo…'; disegna();
+  var fine = function (msg) { NOTIF_VA = false; NOTIF_MSG = msg || ''; disegna(); };
+  Promise.resolve(Notification.permission === 'granted' ? 'granted' : Notification.requestPermission()).then(function (p) {
+    if (p !== 'granted') throw new Error(p === 'denied' ? 'BLOCCATE' : 'Serve il tuo sì: tocca di nuovo e scegli «Consenti».');
+    return tokenTel();
+  }).then(function (tok) {
+    mandaIscrizione(tok, function (err, r) {
+      if (err) return fine(err);
+      NOTIF.on = 1; NOTIF.tok = tok; NOTIF.d = DATI.oggi || ''; salvaNotif();
+      fine(r && r.pronto === false ? 'Telefono iscritto. Le notifiche partiranno quando il titolare avrà finito di configurare Firebase.' : '');
+    });
+  }).catch(function (e) { fine(e && e.message === 'BLOCCATE' ? '' : (e && e.message) || 'Non riesco ad attivarle.'); });
+}
+function spegniNotifiche() {
+  NOTIF_VA = true; disegna();
+  mandaIscrizione('', function (err) {
+    NOTIF_VA = false;
+    if (!err) { NOTIF.on = 0; NOTIF.tok = ''; salvaNotif(); }
+    NOTIF_MSG = err || ''; disegna();
+  });
+}
+function rinnovaNotifiche() {   // all'apertura, una volta al giorno: il token può cambiare e il nickname pure
+  if (!NOTIF.on || !pushOk() || Notification.permission !== 'granted' || !codiceTel() || NOTIF.d === DATI.oggi) return;
+  tokenTel().then(function (tok) {
+    mandaIscrizione(tok, function (err, r) {
+      if (!err) { NOTIF.tok = tok; NOTIF.d = DATI.oggi || ''; salvaNotif(); }
+      else if (r && r.pin) { NOTIF.on = 0; salvaNotif(); }
+    });
+  }).catch(function () { /* riprova alla prossima apertura */ });
+}
+function sezNotifiche() {
+  var nota = 'Le scegli per questo telefono. Non ti arrivano le cose che scrivi tu.', corpo;
+  if (!pushOk()) {
+    corpo = riga('Solo dall\'icona Deter tools', 'Apri la app dall\'icona sulla schermata Home (Android, Chrome).', '');
+  } else if (Notification.permission === 'denied') {
+    corpo = riga('Notifiche bloccate', 'Tieni premuta l\'icona Deter tools → ⓘ Info app → Notifiche → accendi. Poi torna qui.', '');
+  } else {
+    var on = !!NOTIF.on && Notification.permission === 'granted';
+    corpo = '<div class="riga"><div class="corpo"><div class="testo"><div class="nome">Notifiche su questo telefono</div>' +
+      (NOTIF_VA ? '<div class="sotto">Un momento…</div>' : '') + '</div><input type="checkbox" class="interruttore" data-notif="tutte"' +
+      (on ? ' checked' : '') + (NOTIF_VA ? ' disabled' : '') + ' aria-label="Notifiche su questo telefono"></div></div>' +
+      (on ? tipiMiei().map(function (x) {
+        return '<div class="riga' + (x.on ? '' : ' spenta') + '"><div class="corpo"><div class="testo"><div class="nome">' + esc(x.nome) +
+          '</div><div class="sotto">' + esc(x.sotto) + '</div></div><input type="checkbox" class="interruttore" data-notif="' + x.k + '"' +
+          (x.on ? ' checked' : '') + (NOTIF_VA ? ' disabled' : '') + ' aria-label="' + esc(x.nome) + '"></div></div>';
+      }).join('') + '<button class="riga" id="provaNotif"><div class="corpo"><div class="testo"><div class="nome">Manda una prova</div>' +
+        '</div>' + FRECCIA + '</div></button>' : '');
+  }
+  return sezione('Notifiche', corpo + (NOTIF_MSG ? '<div class="riga"><div class="corpo"><div class="testo"><div class="sotto">' +
+    esc(NOTIF_MSG) + '</div></div></div></div>' : ''), nota);
+}
+function cambiaNotif(k, si) {
+  if (k === 'tutte') { NOTIF_MSG = ''; return si ? attivaNotifiche() : spegniNotifiche(); }
+  NOTIF.tipi = NOTIF.tipi || {}; NOTIF.tipi[k] = si ? 1 : 0; salvaNotif(); NOTIF_VA = true; disegna();
+  mandaIscrizione(NOTIF.tok || '', function (err) { NOTIF_VA = false; NOTIF_MSG = err || ''; disegna(); });
+}
+function provaNotif() {
+  NOTIF_MSG = 'Mando…'; disegna();
+  google.script.run.withSuccessHandler(function (r) { NOTIF_MSG = r && r.ok ? 'Mandata: arriva fra pochi secondi.' : (r && r.errore) || 'Non partita.'; disegna(); })
+    .withFailureHandler(function () { NOTIF_MSG = 'Non riesco a collegarmi. Riprova.'; disegna(); })
+    .provaNotifica(codiceTel(), chiTel());
+}
 function pinSalvato() { return conT() ? PIN_T : pinP(); }
 function ricordaPin(pin) { if (conT()) pinT(pin); else localStorage.setItem('dpCodice', pin); }
 function dimenticaPin() { if (conT()) pinT(''); else localStorage.removeItem('dpCodice'); }
@@ -1577,6 +1699,7 @@ document.addEventListener('click', function (e) {
   else if (t.id === 'impostazioni') { vai('imp'); }
   else if (t.id === 'entra') { entraTitolare(); }
   else if (t.id === 'cambiaCodice') { cambiaCodice(); }
+  else if (t.id === 'provaNotif') { provaNotif(); }
   else if (t.id === 'entraCodice') { entraCodice(); }
   else if (t.id === 'salvaNome') { salvaNome(); }
   else if (t.id === 'sistema') { ORG_DA = VISTA; ORG_LUCE = ''; vai('org'); }
@@ -1599,6 +1722,7 @@ document.addEventListener('change', function (e) {
     return;
   }
   if (e.target.id === 'nomeImp') { var n = pulisciNome(e.target.value); if (n) { IO.n = n; salvaIo(); } e.target.value = IO.n || ''; return; }
+  if (e.target.dataset && e.target.dataset.notif) { cambiaNotif(e.target.dataset.notif, e.target.checked); return; }
   var id = e.target.dataset && e.target.dataset.accendi; if (!id) return;
   cambiaImp(ruolo(), function (x) { x.schede.forEach(function (s) { if (s[0] === id) s[1] = e.target.checked ? 1 : 0; }); });
   disegna();
@@ -1638,6 +1762,11 @@ if (scuroSistema.addEventListener) scuroSistema.addEventListener('change', appli
 function avvia() {
   try { var d = JSON.parse(localStorage.getItem('dpDati') || 'null'); if (d && d.mancanze) DATI = d; } catch (e) { /* niente */ }
   CARICO = true; disegna(); carica();
+  setTimeout(rinnovaNotifiche, 4000);
+  // Notifica arrivata con la app aperta: si rileggono i dati, così la lista è già aggiornata.
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', function (e) {
+    if (e.data && e.data.dp === 'notifica' && !FOGLIO) carica(true);
+  });
 }
 if (window.google && google.script) avvia();
 else {   // prova sul computer: dati finti da prova-dati.js (su Apps Script non viene mai caricato)
