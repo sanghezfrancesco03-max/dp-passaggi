@@ -141,6 +141,7 @@
   .campo { width: 100%; min-height: 50px; padding: 10px 16px; border: 0; border-radius: var(--r2); color: var(--ink);
            background: var(--campo); font: inherit; font-size: 1.5rem; letter-spacing: .3em; text-align: center; }
   .campo:focus { outline: 2px solid var(--acc); outline-offset: 0; }
+  #nomePrimo, #nomeImp { letter-spacing: normal; }   /* il nickname non è un PIN */
   .capsula { display: block; width: 100%; min-height: 50px; margin-top: 12px; border: 0; border-radius: 99px;
              color: var(--onacc); background: var(--acc); font-weight: 600; }
   .capsula:active { opacity: .7; }
@@ -366,8 +367,15 @@ function pallini(scelto, dove) {
 function cambiaImp(r, fn) { var x = impRuolo(r); fn(x); IMP.ruoli[r.id] = x; salvaImp(); }
 
 /* Ruolo fisso: FISSO è il ruolo di questo telefono (scelto la prima volta). RUOLO è la pagina aperta: diversa da FISSO
-   solo dopo il PIN del titolare. PIN_T (PIN del titolare) resta solo in memoria: chiudendo la app si richiede. */
+   solo dopo il PIN del titolare. PIN_T (PIN del titolare): sul telefono del titolare resta salvato (dpPinT, v12: aggiornando
+   la app non si esce, si esce solo da ⚙︎ → Esci); su un telefono del personale resta solo in memoria. */
 var FISSO = localStorage.getItem('dpRuolo') || '', PIN_T = '', CASSA_T = null;
+if (FISSO === 'titolare') PIN_T = localStorage.getItem('dpPinT') || '';
+function pinT(v) {
+  PIN_T = v || '';
+  if (FISSO !== 'titolare') return;
+  if (PIN_T) localStorage.setItem('dpPinT', PIN_T); else localStorage.removeItem('dpPinT');
+}
 sessionStorage.removeItem('dpPin');   // vecchia versione: il PIN dell'incasso non si tiene più
 /* Codice per reparto (v11): il reparto lo decide il server dal codice (chiSono). Il vecchio PIN del personale (dpPinP,
    uguale per tutti) non vale più: un telefono del personale senza codice nuovo lo chiede una volta. */
@@ -551,11 +559,11 @@ function chiediIncasso(pin) {
   if ($('erroreInc')) $('erroreInc').textContent = 'Controllo…';
   google.script.run.withSuccessHandler(function (r) {
     if (r.errore) {
-      if (PIN_T === pin) { PIN_T = ''; disegna(); }   // il PIN è cambiato: si richiede
+      if (PIN_T === pin) { pinT(''); disegna(); }   // il PIN è cambiato: si richiede
       if ($('erroreInc')) $('erroreInc').textContent = r.errore;
       return;
     }
-    PIN_T = pin; CASSA_T = r.cassa; mostraIncasso(r.cassa);
+    pinT(pin); CASSA_T = r.cassa; mostraIncasso(r.cassa);
   }).withFailureHandler(function () {
     var el = $('erroreInc') || ($('incasso') && $('incasso').querySelector('.nome'));
     if (el) el.textContent = 'Non riesco a collegarmi. Tocca ⟳ in alto.';
@@ -563,7 +571,7 @@ function chiediIncasso(pin) {
 }
 /* PIN del titolare: il server lo controlla (con il blocco dopo 8 tentativi), poi resta in memoria finché la app è aperta. */
 function verificaT(pin, ok, ko) {
-  google.script.run.withSuccessHandler(function (r) { if (r && r.ok) { PIN_T = pin; ok(); } else ko(r && r.errore || 'PIN sbagliato.'); })
+  google.script.run.withSuccessHandler(function (r) { if (r && r.ok) { pinT(pin); ok(); } else ko(r && r.errore || 'PIN sbagliato.'); })
     .withFailureHandler(function () { ko('Non riesco a collegarmi. Riprova.'); }).verificaPinTitolare(pin);
 }
 
@@ -673,15 +681,33 @@ function entraCodice() {
   google.script.run.withSuccessHandler(function (r) {
     var x = r && r.ok && RUOLI.filter(function (y) { return y.chi === r.chi; })[0];
     if (!x) { if ($('erroreCodice')) { $('erroreCodice').textContent = r && r.errore || 'Codice sbagliato.'; $('codice').value = ''; } return; }
-    if (x.id === 'titolare') PIN_T = c; else localStorage.setItem('dpCodice', c);
-    FISSO = RUOLO = x.id; PRIMA_V11 = false; localStorage.setItem('dpRuolo', FISSO); vai('ruolo');
+    FISSO = RUOLO = x.id; PRIMA_V11 = false; localStorage.setItem('dpRuolo', FISSO);
+    if (x.id === 'titolare') pinT(c); else localStorage.setItem('dpCodice', c);
+    vai('ruolo');
   }).withFailureHandler(function () { if ($('erroreCodice')) $('erroreCodice').textContent = 'Non riesco a collegarmi. Riprova.'; })
     .chiSono(c);
 }
-function cambiaCodice() {
-  if (!confirm('La app chiederà di nuovo il codice, e il codice deciderà il reparto. Continuare?')) return;
-  localStorage.removeItem('dpCodice'); localStorage.removeItem('dpRuolo');
+function cambiaCodice() {   // «Esci» (v12): l'unico modo di uscire. Nickname e colore restano sul telefono.
+  if (!confirm('Vuoi uscire? Per rientrare servirà di nuovo il codice.')) return;
+  pinT(''); localStorage.removeItem('dpCodice'); localStorage.removeItem('dpRuolo');
   FISSO = RUOLO = ''; PIN_T = ''; CASSA_T = null; POSTA_T = null; POSTA_ERR = ''; vai('');
+}
+/* Nickname e colore obbligatori (v12): appena si entra, prima di tutto il resto. Restano sul telefono (dpNome) anche
+   dopo «Esci»; si cambiano da ⚙︎. */
+function serveNome() { return !!FISSO && !(IO.n && IO.c) && !(FISSO === 'titolare' && !PIN_T); }
+function pagNome() {
+  return titoloGrande('', 'Benvenuto', 'Prima di iniziare') +
+    sezione('Il tuo nickname', '<div class="pin" id="primoNome"><input class="campo" id="nomePrimo" maxlength="20" ' +
+      'autocomplete="nickname" placeholder="Nickname" aria-label="Il tuo nickname" value="' + esc(IO.n || '') + '">' +
+      '</div>', '') +
+    sezione('Il tuo colore', pallini(IO.c || '', 0), 'Ti riconosci da nickname e colore. Si cambiano quando vuoi da ⚙︎.') +
+    '<button class="capsula" id="salvaNome">Inizia</button><div class="errore" id="erroreNome" role="status"></div>';
+}
+function salvaNome() {
+  var n = pulisciNome($('nomePrimo').value), sc = document.querySelector('#pagina .colore.scelto');
+  if (!n) { $('erroreNome').textContent = 'Scrivi il tuo nickname.'; $('nomePrimo').focus(); return; }
+  if (!sc) { $('erroreNome').textContent = 'Scegli un colore.'; return; }
+  IO.n = n; IO.c = sc.dataset.ioCol; salvaIo(); RUOLO = FISSO; vai('ruolo');
 }
 function pagRuoli() {
   var f = RUOLI.filter(function (x) { return x.id === FISSO; })[0];
@@ -724,7 +750,7 @@ function pagRuolo(r) {
   if (r.id === 'titolare' && !PIN_T) return titoloGrande(r.ico, r.nome, '') +
     sezione('PIN del titolare', '<div class="pin"><input class="campo" id="pinEntra" type="password" inputmode="numeric" ' +
       'autocomplete="off" maxlength="8" placeholder="PIN" aria-label="PIN del titolare"><button class="capsula" id="entra">Entra</button>' +
-      '<div class="errore" id="erroreEntra" role="status"></div></div>', 'Si chiede ogni volta che apri la app.');
+      '<div class="errore" id="erroreEntra" role="status"></div></div>', 'Poi questo telefono resta dentro finché non esci da ⚙︎.');
   if (!DATI) return titoloGrande(r.ico, r.nome, sotto) + '<div class="scheletro"></div><div class="scheletro"></div><div class="scheletro"></div>';
   var accese = x.schede.filter(function (s) { return s[1]; });
   return titoloGrande(r.ico, r.nome, sotto) + inBreve(r) + accese.map(function (s) {
@@ -743,9 +769,9 @@ function segmenti(nome, valori, scelto) {
 function pagImp(r) {
   var x = impRuolo(r), n = x.schede.length;
   return titoloGrande(r.ico, 'Impostazioni', r.nome) +
-    (r.id === FISSO ? sezione('Il tuo nome', '<div class="pin"><input class="campo" id="nomeImp" maxlength="20" autocomplete="given-name" ' +
-      'placeholder="Nome" aria-label="Il tuo nome" value="' + esc(IO.n || '') + '">' + pallini(IO.c || 'arancio', 1) + '</div>',
-      'Si vede solo su questo telefono, in alto. Nel foglio resta il ruolo.') : '') +
+    (r.id === FISSO ? sezione('Nickname e colore', '<div class="pin"><input class="campo" id="nomeImp" maxlength="20" autocomplete="nickname" ' +
+      'placeholder="Nickname" aria-label="Il tuo nickname" value="' + esc(IO.n || '') + '">' + pallini(IO.c || 'arancio', 1) + '</div>',
+      'Si vede in alto nella app. Nel foglio resta il ruolo.') : '') +
     sezione('Colore di ' + r.nome, '<div class="colori">' + Object.keys(COLORI).map(function (k) {
       var c = COLORI[k];
       return '<button class="colore' + (k === x.col ? ' scelto' : '') + '" style="--c:' + c.l + '" data-colore="' + k +
@@ -765,9 +791,8 @@ function pagImp(r) {
     }).join(''), 'Le schede spente non compaiono. Con ↑ ↓ cambi l\'ordine.') +
     (r.id === FISSO ? sezione('Questo telefono', (FISSO === 'titolare' ?
       riga('Si apre sempre in ' + r.nome, 'Per vedere gli altri reparti: «‹ Ruoli» in alto.', '') : '') +
-      '<button class="riga" id="cambiaCodice"><div class="corpo"><div class="testo"><div class="nome" ' +
-      'style="color:var(--acc)">Cambia codice…</div></div></div></button>',
-      'Il reparto lo decide il codice. Su un telefono non tuo, usalo per toglierlo.') : '') +
+      '<button class="riga" id="cambiaCodice"><div class="corpo rossa">Esci</div></button>',
+      'Resti dentro anche se chiudi o aggiorni la app. Esci solo su un telefono non tuo o per cambiare reparto.') : '') +
     sezione('', '<button class="riga" id="ripristina"><div class="corpo rossa">Ripristina ' + esc(r.nome) + '…</div></button>',
       'Rimette colore e schede di ' + r.nome + ' come all\'inizio.').replace('<h2 class="sez-t"></h2>', '');
 }
@@ -778,6 +803,13 @@ function disegna() {
   applicaTema();
   var fisso = RUOLI.filter(function (x) { return x.id === FISSO; })[0];
   POSTA_CHIEDI = false;
+  if (serveNome()) {   // niente navigazione finché non c'è il nickname
+    VISTA = 'nome';
+    ['indietro', 'impostazioni', 'aggiorna', 'azioni'].forEach(function (id) { $(id).hidden = true; });
+    document.body.classList.remove('con-piu');
+    $('navT').textContent = 'Deter Point'; $('pagina').innerHTML = pagNome();
+    return;
+  }
   $('indietro').hidden = (!r && !fisso) || (VISTA === 'ruolo' && RUOLO === FISSO && FISSO !== 'titolare' && !PIN_T);
   $('indietroT').textContent = VISTA === 'imp' ? r.nome : r ? 'Ruoli' : fisso ? fisso.nome : '';
   $('impostazioni').hidden = VISTA !== 'ruolo';
@@ -880,13 +912,13 @@ function pinP() { return localStorage.getItem('dpCodice') || ''; }
 function conT() { return titolare() || (!!PIN_T && RUOLO !== FISSO); }
 function chiScrive() { return conT() ? '👔 Titolare' : ruolo().chi; }
 function pinSalvato() { return conT() ? PIN_T : pinP(); }
-function ricordaPin(pin) { if (conT()) PIN_T = pin; else localStorage.setItem('dpCodice', pin); }
-function dimenticaPin() { if (conT()) PIN_T = ''; else localStorage.removeItem('dpCodice'); }
+function ricordaPin(pin) { if (conT()) pinT(pin); else localStorage.setItem('dpCodice', pin); }
+function dimenticaPin() { if (conT()) pinT(''); else localStorage.removeItem('dpCodice'); }
 function nomePin() { return conT() ? 'PIN del titolare' : 'Codice di ' + ruolo().nome; }
 function campoPin(errore) {
   return '<section class="sez" id="bloccoPin"' + (pinSalvato() && !errore ? ' hidden' : '') + '><div class="etich">' + nomePin() +
     '</div><input class="campo" id="pinP" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="' + (conT() ? 'PIN' : 'Codice') + '" ' +
-    'aria-label="' + nomePin() + '"><p class="piede">' + (conT() ? 'Resta finché la app è aperta.' :
+    'aria-label="' + nomePin() + '"><p class="piede">' + (conT() ? (FISSO === 'titolare' ? 'Poi questo telefono se lo ricorda.' : 'Resta finché la app è aperta.') :
     'Quello che ti ha dato il titolare: poi questo telefono se lo ricorda.') + '</p></section>';
 }
 function campoNome() {   // la prima volta che si scrive (solo sul telefono del proprio ruolo)
@@ -1221,7 +1253,7 @@ document.addEventListener('click', function (e) {
   if (d.ruolo) { RUOLO = d.ruolo; vai('ruolo'); }
   else if (d.ioCol) {   // pallino del colore: nel foglio solo la scelta, in Impostazioni si salva subito
     [].forEach.call(t.parentNode.children, function (b) { b.classList.toggle('scelto', b === t); b.setAttribute('aria-pressed', b === t); });
-    if (!t.closest('#bloccoNome')) { IO.c = d.ioCol; salvaIo(); }
+    if (!t.closest('#bloccoNome') && VISTA !== 'nome') { IO.c = d.ioCol; salvaIo(); }
   }
   else if (d.vai) { var z = $(d.vai); if (z) z.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   else if (d.foto) { apriZoom(d.foto); }
@@ -1248,6 +1280,7 @@ document.addEventListener('click', function (e) {
   else if (t.id === 'entra') { entraTitolare(); }
   else if (t.id === 'cambiaCodice') { cambiaCodice(); }
   else if (t.id === 'entraCodice') { entraCodice(); }
+  else if (t.id === 'salvaNome') { salvaNome(); }
   else if (t.id === 'vediIncasso') { var p = $('pin').value.trim(); if (p) chiediIncasso(p); }
   else if (d.colore) { cambiaImp(r, function (x) { x.col = d.colore; }); disegna(); }
   else if (d.testo) { IMP.testo = d.testo; salvaImp(); disegna(); }
@@ -1269,7 +1302,7 @@ document.addEventListener('change', function (e) {
     e.target.value = '';
     return;
   }
-  if (e.target.id === 'nomeImp') { var n = pulisciNome(e.target.value); if (n) IO.n = n; else delete IO.n; salvaIo(); e.target.value = n; return; }
+  if (e.target.id === 'nomeImp') { var n = pulisciNome(e.target.value); if (n) { IO.n = n; salvaIo(); } e.target.value = IO.n || ''; return; }
   var id = e.target.dataset && e.target.dataset.accendi; if (!id) return;
   cambiaImp(ruolo(), function (x) { x.schede.forEach(function (s) { if (s[0] === id) s[1] = e.target.checked ? 1 : 0; }); });
   disegna();
@@ -1280,6 +1313,7 @@ document.addEventListener('keydown', function (e) {
   if (e.key === 'Enter' && id === 'pin') $('vediIncasso').click();
   else if (e.key === 'Enter' && id === 'pinEntra') entraTitolare();
   else if (e.key === 'Enter' && id === 'codice') entraCodice();
+  else if (e.key === 'Enter' && id === 'nomePrimo') { e.target.blur(); }
   else if (e.key === 'Enter' && id === 'pinPosta') $('vediPosta').click();
   else if (e.key === 'Enter' && FOGLIO && e.target.tagName === 'INPUT') {
     e.preventDefault();
