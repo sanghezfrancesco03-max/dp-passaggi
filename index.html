@@ -11,6 +11,7 @@
 <link rel="icon" href="icona.png">
 <link rel="apple-touch-icon" href="icona.png">
 <script src="ponte.js"></script>
+<script src="scanner.js"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
@@ -222,6 +223,12 @@
   .foglio-t { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 56px; padding: 0 8px;
               border-bottom: .5px solid var(--sep); }
   .foglio-t b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 48vw; }
+  .contatore { flex: none; display: flex; align-items: center; gap: 8px; }
+  .contatore button { width: 38px; height: 38px; border: 0; border-radius: 50%; background: var(--campo); color: var(--acc);
+                      font: inherit; font-size: 1.3rem; font-weight: 600; line-height: 1; }
+  .contatore b { min-width: 2.2ch; text-align: center; font-variant-numeric: tabular-nums; }
+  .a-mano { display: flex; gap: 8px; align-items: center; } .a-mano .capsula { width: auto; margin: 0; padding: 0 22px; }
+  .testuale.stretto { min-height: 0; padding: 0; font: inherit; }
   .testuale { justify-self: start; min-height: 44px; padding: 0 10px; border: 0; background: none; color: var(--acc); }
   .foglio-c { overflow-y: auto; padding: 16px 16px calc(20px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
   .foglio-c .sez { margin-bottom: 20px; }
@@ -279,10 +286,10 @@ var ASPETTO = { auto: 'Automatico', chiaro: 'Chiaro', scuro: 'Scuro' };
 /* ---------- ruoli: colore e schede di partenza (titolo/nota diversi per ruolo dove serve) ---------- */
 var RUOLI = [
   { id: 'magazzino', ico: '📦', nome: 'Magazzino', chi: '📦 Magazzino', scrive: 1, cosa: 'Mancanze da guardare, merce da controllare', col: 'arancio',
-    schede: ['daVedere', 'daControllare', 'inArrivo', 'daOrdinare'],
+    schede: ['daVedere', 'daControllare', 'inArrivo', 'daOrdinare', 'inventario'],
     titoli: { daOrdinare: ['Già segnati da ordinare', 'Sono già in lista: non riscriverli.'] } },
   { id: 'negozio', ico: '🛒', nome: 'Negozio', chi: '🛒 Negozio', scrive: 1, cosa: 'Cosa chiedono i clienti, merce arrivata', col: 'rosso',
-    schede: ['arrivata', 'piuChiesti', 'daOrdinare'],
+    schede: ['arrivata', 'piuChiesti', 'daOrdinare', 'inventario'],
     titoli: { daOrdinare: ['Già segnati come finiti', 'Sono già in lista: non riscriverli.'] } },
   { id: 'cassa', ico: '💶', nome: 'Cassa', chi: '💶 Cassa', scrive: 1, cosa: 'Cosa scrivere stasera', col: 'verde',
     schede: ['promemoria', 'mancanzeOggi', 'piuChiesti'] },
@@ -313,7 +320,8 @@ var SCHEDE = {   // tutte le schede: ogni ruolo può accenderne altre da ⚙️
                    ' Trovata la fattura? Tocca «Fattura».' : ''), null, 'fattura'); } },
   incasso:       { t: 'Incasso', f: function () { return schedaIncasso(); } },
   posta:         { t: 'Fatture arrivate per mail', f: function (t) { return schedaPosta('fatture', t); } },
-  avvisi:        { t: 'Mail dai fornitori', f: function (t) { return schedaPosta('avvisi', t); } }
+  avvisi:        { t: 'Mail dai fornitori', f: function (t) { return schedaPosta('avvisi', t); } },
+  inventario:    { t: 'Inventario', f: function (t) { return schedaInventario(t); } }
 };
 
 /* ---------- chi può fare cosa (uguale a PERMESSI in Codice.gs, che controlla di nuovo) ----------
@@ -336,7 +344,7 @@ var IMP = leggiImp();
 function leggiImp() { try { return JSON.parse(localStorage.getItem('dpImp')) || {}; } catch (e) { return {}; } }
 function salvaImp() { localStorage.setItem('dpImp', JSON.stringify(IMP)); }
 /* Schede che interessano solo ad alcuni ruoli (v5): gli altri non le vedono nemmeno in ⚙︎. */
-var SOLO = { incasso: ['titolare'], ordini: ['titolare', 'pagamenti'], posta: ['titolare', 'pagamenti'], avvisi: ['titolare'] };
+var SOLO = { incasso: ['titolare'], ordini: ['titolare', 'pagamenti'], posta: ['titolare', 'pagamenti'], avvisi: ['titolare'], inventario: ['magazzino', 'negozio', 'titolare'] };
 function perRuolo(id, r) { return SCHEDE[id] && (!SOLO[id] || SOLO[id].indexOf(r.id) >= 0); }
 function impRuolo(r) {
   var x = (IMP.ruoli = IMP.ruoli || {})[r.id] || {};
@@ -956,7 +964,7 @@ function apriFoglio(titolo, html) {
   $('velo').hidden = false; document.body.style.overflow = 'hidden';
   $('foglioC').scrollTop = 0;
 }
-function chiudiFoglio() { $('velo').hidden = true; document.body.style.overflow = ''; FOGLIO = null; $('fileFoto').value = ''; }
+function chiudiFoglio() { if (FOGLIO && FOGLIO.tipo === 'inventario') invChiudi(); $('velo').hidden = true; document.body.style.overflow = ''; FOGLIO = null; $('fileFoto').value = ''; }
 
 function foglioMancanza() {
   FOGLIO = { tipo: 'mancanza', volte: '1 volta', foto: '', id: nuovoId() };
@@ -1245,6 +1253,157 @@ function entraTitolare() {
     function (e) { if ($('erroreEntra')) { $('erroreEntra').textContent = e; $('pinEntra').value = ''; } });
 }
 
+/* ---------- inventario «Continua +1» (pezzo 3, PIANO-inventario.md) ----------
+   Ogni lettura = +1 su questo telefono (dpInv, resta anche senza rete); ogni 4 s la coda parte a blocchi come righe
+   +n / −n verso scriviConteggi: mai sovrascrivere, così due telefoni sullo stesso scaffale si sommano. Ogni blocco ha un
+   id: se la risposta si perde si rimanda uguale e il server non lo scrive due volte. La fotocamera (scanner.js) c'è
+   solo dal link GitHub Pages; dentro Apps Script resta il codice a mano. */
+var INV = (function () { try { return JSON.parse(localStorage.getItem('dpInv')) || {}; } catch (e) { return {}; } })();
+['conteggi', 'coda', 'nomi', 'nuoviNomi'].forEach(function (k) { INV[k] = INV[k] || {}; });
+INV.scaffali = INV.scaffali || []; INV.ultimi = INV.ultimi || [];
+var INV_SC = null, INV_T = null, INV_ERR = '', INV_VIA = false, SEP = '\u0001';
+function invSalva() { try { localStorage.setItem('dpInv', JSON.stringify(INV)); } catch (e) { /* telefono pieno */ } }
+function invSessioneBase() {
+  var d = new Date();
+  return 'Inventario ' + ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'][d.getMonth()] + ' ' + d.getFullYear();
+}
+function invNome(ean) { return INV.nomi[ean] || (INV.ana && INV.ana[ean] && INV.ana[ean][0]) || ''; }
+function invInCoda() {
+  var n = 0;
+  Object.keys(INV.coda).forEach(function (k) { n += Math.abs(INV.coda[k]); });
+  if (INV.lotto) INV.lotto.righe.forEach(function (r) { n += Math.abs(r.pezzi); });
+  return n;
+}
+function invTotale() {
+  var n = 0, p = INV.sessione + SEP;
+  Object.keys(INV.conteggi).forEach(function (k) { if (k.indexOf(p) === 0) n += INV.conteggi[k]; });
+  return n;
+}
+function invRiepilogo() {
+  var c = invInCoda();
+  return INV.sessione ? INV.sessione + ' · ' + invTotale() + ' pezzi contati qui' + (c ? ' · ' + c + ' da inviare' : '') :
+    'Ogni codice letto conta +1';
+}
+function schedaInventario(t) {
+  if (invInCoda()) setTimeout(function () { invPresto(1000); }, 0);   // coda rimasta da prima: riprova
+  return sezione(t, '<button class="riga" data-inv="1"><div class="corpo"><div class="testo"><div class="nome">📷 Conta con la fotocamera</div>' +
+    '<div class="sotto" id="invRiep">' + esc(invRiepilogo()) + '</div></div>' + FRECCIA + '</div></button>');
+}
+/* n = +1 / −1 su una chiave sessione·scaffale·EAN; sposta = va in cima alla lista (lettura nuova, non − / +) */
+function invConta(k, n, sposta) {
+  var ora = (INV.conteggi[k] || 0) + n;
+  if (ora < 0) return;
+  INV.conteggi[k] = ora;
+  INV.coda[k] = (INV.coda[k] || 0) + n; if (!INV.coda[k]) delete INV.coda[k];
+  if (sposta || INV.ultimi.indexOf(k) < 0) INV.ultimi = [k].concat(INV.ultimi.filter(function (x) { return x !== k; })).slice(0, 80);
+  invSalva(); invLista(); invPresto();
+}
+function invLetto(ean) {
+  if (!INV.scaffale) { invEsito('Scrivi prima lo scaffale o il reparto.', 'ko'); if ($('invScaffale')) $('invScaffale').focus(); return; }
+  invConta([INV.sessione, INV.scaffale, ean].join(SEP), 1, true);
+}
+function invEsito(testo, tipo) { var e = $('invEsito'); if (e) { e.textContent = testo; e.className = 'esito' + (tipo ? ' ' + tipo : ''); } }
+function invStato() {
+  if ($('invRiep')) $('invRiep').textContent = invRiepilogo();
+  if (!$('invTot')) return;
+  $('invTot').textContent = 'Totale ' + INV.sessione + ': ' + invTotale() + ' pezzi';
+  var c = invInCoda();
+  if (INV_ERR) invEsito(INV_ERR, 'ko');
+  else invEsito(INV_VIA ? 'Invio…' : c ? c + ' da inviare' : invTotale() ? '✓ Tutto inviato' : '', !c && !INV_VIA ? 'ok' : '');
+}
+function invLista() {
+  var l = $('invLista'); if (!l) return;
+  var p = INV.sessione + SEP, righe = [];
+  INV.ultimi.forEach(function (k, i) {
+    if (k.indexOf(p) !== 0 || righe.length >= 40) return;
+    var x = k.split(SEP), nome = invNome(x[2]);
+    righe.push('<div class="riga"><div class="corpo"><div class="testo"><div class="nome">' + (nome ? esc(nome) : '⚠ ' + esc(x[2])) +
+      '</div><div class="sotto">' + (nome ? esc(x[2]) : '<button class="testuale stretto" data-inv-nome="' + esc(x[2]) +
+      '">Come si chiama?</button>') + ' · ' + esc(x[1]) + '</div></div><div class="contatore"><button data-inv-meno="' + i +
+      '" aria-label="Meno uno">−</button><b>' + (INV.conteggi[k] || 0) + '</b><button data-inv-piu="' + i +
+      '" aria-label="Più uno">+</button></div></div></div>');
+  });
+  l.innerHTML = righe.join('') || riga('Ancora niente', 'Inquadra un codice a barre nel riquadro.', '');
+  invStato();
+}
+function invPresto(ms) { if (!INV_T) INV_T = setTimeout(invInvia, ms || 4000); }
+function invInvia() {
+  INV_T = null;
+  if (INV_VIA) return;
+  if (!INV.lotto) {
+    var ks = Object.keys(INV.coda);
+    if (!ks.length && !Object.keys(INV.nuoviNomi).length) return invStato();
+    INV.lotto = { id: nuovoId(), nomi: INV.nuoviNomi, righe: ks.map(function (k) {
+      var x = k.split(SEP);
+      return { sessione: x[0], scaffale: x[1], ean: x[2], prodotto: invNome(x[2]), pezzi: INV.coda[k] };
+    }) };
+    INV.coda = {}; INV.nuoviNomi = {}; invSalva();
+  }
+  var pin = FOGLIO && FOGLIO.tipo === 'inventario' ? pinDalCampo() : pinSalvato();
+  if (!pin) { INV_ERR = 'Scrivi il codice qui sopra: poi i conteggi partono.'; if ($('bloccoPin')) $('bloccoPin').hidden = false; return invStato(); }
+  INV_VIA = true; INV_ERR = ''; invStato();
+  google.script.run.withFailureHandler(function () {
+    INV_VIA = false; INV_ERR = 'Senza rete: i conteggi restano sul telefono e partono appena torna.'; invStato(); invPresto(15000);
+  }).withSuccessHandler(function (r) {
+    INV_VIA = false; r = r || { errore: 'Risposta strana dal server.' };
+    if (r.ok) {
+      INV.lotto = null; INV_ERR = ''; ricordaPin(pin); invSalva();
+      if ($('bloccoPin')) $('bloccoPin').hidden = true;
+      if (Object.keys(INV.coda).length) invPresto();
+    } else {
+      INV_ERR = r.errore || 'Non salvato.';
+      if (r.pin) { dimenticaPin(); if ($('bloccoPin')) { $('bloccoPin').hidden = false; $('pinP').value = ''; } }
+      else invPresto(60000);
+    }
+    invStato();
+  }).scriviConteggi(pin, chiScrive(), INV.lotto);
+}
+addEventListener('online', function () { if (invInCoda()) invPresto(500); });
+function invAnagrafica() {   // nomi dei prodotti e sessioni già usate, dal foglio (restano sul telefono per quando manca la rete)
+  var pin = pinSalvato(); if (!pin) return;
+  google.script.run.withSuccessHandler(function (r) {
+    if (!r || !r.anagrafica) return;
+    INV.ana = r.anagrafica; INV.sessioni = r.sessioni || []; invSalva(); invLista();
+  }).getInventario(pin, chiScrive(), INV.sessione, false);
+}
+function invSuggerimenti(id, lista) { var o = {}; lista.forEach(function (x) { if (x) o[x] = 1; }); return suggerimenti(id, o); }
+function foglioInventario() {
+  FOGLIO = { tipo: 'inventario' };
+  INV.sessione = INV.sessione || invSessioneBase(); INV_ERR = '';
+  apriFoglio('Inventario', campoNome() + campoPin() + '<div id="invCam"></div>' +
+    campo('Scaffale o reparto', '<input class="scritto" id="invScaffale" list="invScaffali" autocomplete="off" maxlength="60" ' +
+      'enterkeyhint="done" placeholder="es. Scaffale 3 · detersivi" aria-label="Scaffale o reparto" value="' + esc(INV.scaffale || '') + '">' +
+      invSuggerimenti('invScaffali', INV.scaffali)) +
+    '<div class="esito" id="invEsito" role="status"></div>' +
+    '<section class="sez"><div class="etich" id="invTot"></div><div class="gruppo" id="invLista"></div></section>' +
+    campo('Codice a mano', '<div class="a-mano"><input class="scritto" id="invCodice" inputmode="numeric" autocomplete="off" maxlength="20" ' +
+      'enterkeyhint="done" placeholder="Numeri sotto le barre" aria-label="Codice a barre a mano"><button class="capsula" id="invAggiungi">+1</button></div>',
+      'Se il codice è rovinato e la fotocamera non lo legge.') +
+    campo('Sessione', '<input class="scritto" id="invSessione" list="invSessioni" autocomplete="off" maxlength="60" aria-label="Sessione" value="' +
+      esc(INV.sessione) + '">' + invSuggerimenti('invSessioni', (INV.sessioni || []).concat([invSessioneBase()])),
+      'Uguale su tutti i telefoni dello stesso inventario.') +
+    '<button class="capsula" id="invFine">Fine</button>');
+  $('chiudi').textContent = 'Chiudi';
+  $('invScaffale').oninput = function () { INV.scaffale = this.value.trim(); invSalva(); invEsito(''); };
+  $('invScaffale').onchange = function () {
+    if (INV.scaffale && INV.scaffali.indexOf(INV.scaffale) < 0) { INV.scaffali.unshift(INV.scaffale); INV.scaffali = INV.scaffali.slice(0, 50); invSalva(); }
+  };
+  $('invSessione').onchange = function () { INV.sessione = this.value.trim() || invSessioneBase(); this.value = INV.sessione; invSalva(); invLista(); };
+  $('invCodice').onkeydown = function (e) { if (e.key === 'Enter') invAMano(); };
+  if ($('pinP')) $('pinP').addEventListener('change', function () { if (invInCoda()) { INV_ERR = ''; invPresto(300); } });
+  invLista();
+  if (window.Scanner) INV_SC = Scanner.apri($('invCam'), { onCodice: function (c) { invLetto(c); } });
+  else $('invCam').innerHTML = '<p class="piede">📷 La fotocamera funziona solo aprendo la app dal suo link: ' +
+    'sanghezfrancesco03-max.github.io/dp-passaggi. Qui puoi scrivere il codice a mano.</p>';
+  invAnagrafica();
+}
+function invAMano() {
+  var v = $('invCodice').value.replace(/\s/g, ''), c = window.Scanner ? Scanner.valida(v, '') : (/^\d{8,14}$/.test(v) ? v : '');
+  if (!c) { invEsito('Codice sbagliato: controlla i numeri.', 'ko'); return; }
+  $('invCodice').value = ''; invLetto(c);
+}
+function invChiudi() { if (INV_SC) { INV_SC.chiudi(); INV_SC = null; } if (invInCoda()) invPresto(300); }
+
 /* ---------- tocchi ---------- */
 document.addEventListener('click', function (e) {
   var t = e.target.closest('button,#zoom,#velo,[data-arrivo],[data-scorta],[data-mail]'); if (!t) return;
@@ -1264,6 +1423,12 @@ document.addEventListener('click', function (e) {
   else if (d.mail) { foglioMail(d.mail); }
   else if (d.allegato) { prendiAllegato(t); }
   else if (t.id === 'vediPosta') { var pp = $('pinPosta').value.trim(); if (pp) { POSTA_ERR = ''; caricaPosta(pp); } }
+  else if (d.inv) { foglioInventario(); }
+  else if (d.invMeno || d.invPiu) { invConta(INV.ultimi[+(d.invMeno || d.invPiu)], d.invMeno ? -1 : 1); }
+  else if (d.invNome) { var nn = prompt('Come si chiama? (con la marca)', ''); nn = String(nn || '').trim().slice(0, 120);
+    if (nn) { INV.nomi[d.invNome] = nn; INV.nuoviNomi[d.invNome] = nn; invSalva(); invLista(); invPresto(); } }
+  else if (t.id === 'invAggiungi') { invAMano(); }
+  else if (t.id === 'invFine') { chiudiFoglio(); disegna(); }
   else if (d.piu) { ({ finito: foglioFinito, mancanza: foglioMancanza, ordine: foglioOrdine, incasso: foglioIncasso })[d.piu](); }
   else if (t.id === 'chiudi') { chiudiFoglio(); }
   else if (t.id === 'salva') { salvaFoglio(); }
@@ -1339,6 +1504,7 @@ function avvia() {
 if (window.google && google.script) avvia();
 else {   // prova sul computer: dati finti da prova-dati.js (su Apps Script non viene mai caricato)
   var s = document.createElement('script'); s.src = 'prova-dati.js'; s.onload = avvia; document.body.appendChild(s);
+  var s2 = document.createElement('script'); s2.src = 'pages/scanner.js'; document.body.appendChild(s2);
 }
 </script>
 </body>
