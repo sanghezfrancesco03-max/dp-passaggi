@@ -22,7 +22,7 @@
     --s: 1;
     --bg: #f2f2f7; --card: #fff; --ink: #000; --ink2: #6c6c70; --sep: #c6c6c8; --premuto: #e5e5ea;
     --campo: #e3e3e8; --onacc: #fff; --barra: rgba(249,249,249,.82);
-    --acc: var(--acc-l, #0040dd);
+    --acc: var(--acc-l, #0b6bcb);
     --r1: 8px; --r2: 12px; --r3: 16px;
     --ok: #248a3d; --ko: #d70015;
     color-scheme: light;
@@ -334,6 +334,7 @@
 <script>
 /* ---------- colori (variante chiara accessibile / variante per il modo scuro) ---------- */
 var COLORI = {
+  azzurro: { nome: 'Azzurro', l: '#0b6bcb', d: '#5aaeff' },
   arancio: { nome: 'Arancio', l: '#c93400', d: '#ff9f0a' },  rosso: { nome: 'Rosso', l: '#d70015', d: '#ff453a' },
   rosa:    { nome: 'Rosa',    l: '#d30f45', d: '#ff6482' },  viola: { nome: 'Viola', l: '#8944ab', d: '#da8fff' },
   indaco:  { nome: 'Indaco',  l: '#3634a3', d: '#7d7aff' },  blu:   { nome: 'Blu',   l: '#0040dd', d: '#409cff' },
@@ -347,10 +348,10 @@ var ASPETTO = { auto: 'Automatico', chiaro: 'Chiaro', scuro: 'Scuro' };
 /* v13 (4 dic 2026): due spazi. Dipendenti = tutto il lavoro del negozio, ognuno sceglie e ordina le sue schede;
    Titolare = anche fatture, posta, ordini e incasso. I vecchi reparti (magazzino, negozio, cassa) sono diventati Dipendenti. */
 var RUOLI = [
-  { id: 'dipendenti', ico: '👥', nome: 'Dipendenti', chi: '👥 Dipendenti', scrive: 1, cosa: 'Il lavoro del negozio', col: 'arancio',
+  { id: 'dipendenti', ico: '👥', nome: 'Dipendenti', chi: '👥 Dipendenti', scrive: 1, cosa: 'Il lavoro del negozio', col: 'azzurro',
     schede: ['promemoria', 'daVedere', 'daControllare', 'arrivata', 'piuChiesti', 'daOrdinare', 'inventario'],
     titoli: { daOrdinare: ['Già segnati da ordinare', 'Sono già in lista: non riscriverli.'] } },
-  { id: 'titolare', ico: '👔', nome: 'Titolare', chi: '👔 Titolare', scrive: 1, cosa: 'Ordini, fatture, problemi, incasso', col: 'indaco',
+  { id: 'titolare', ico: '👔', nome: 'Titolare', chi: '👔 Titolare', scrive: 1, cosa: 'Ordini, fatture, problemi, incasso', col: 'azzurro',
     schede: ['daOrdinare', 'problemi', 'posta', 'avvisi', 'ordini', 'inArrivo', 'piuChiesti', 'incasso'] }
 ];
 var SCHEDE = {   // tutte le schede: ogni ruolo può accenderne altre da ⚙️
@@ -450,7 +451,7 @@ var scuroSistema = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)'
 function ruolo() { return RUOLI.filter(function (x) { return x.id === RUOLO; })[0]; }
 function applicaTema() {
   var a = IMP.aspetto || 'auto', scuro = a === 'scuro' || (a === 'auto' && scuroSistema.matches);
-  var d = document.documentElement, r = ruolo(), c = COLORI[r && VISTA !== '' ? impRuolo(r).col : 'blu'];
+  var d = document.documentElement, r = ruolo(), c = COLORI[r && VISTA !== '' ? impRuolo(r).col : 'azzurro'];
   d.setAttribute('data-tema', scuro ? 'scuro' : 'chiaro');
   d.style.setProperty('--s', (TESTO[IMP.testo] || TESTO.n)[1]);
   d.style.setProperty('--acc-l', c.l); d.style.setProperty('--acc-d', c.d);
