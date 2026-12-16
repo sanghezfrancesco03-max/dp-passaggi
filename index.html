@@ -149,8 +149,40 @@
   .graf-x { display: flex; justify-content: space-between; color: var(--ink2); font-size: .78rem; }
   .barre { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
   .barra { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; font-size: .9rem; }
-  .b-n { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .b-v { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .b-n { min-width: 0; overflow-wrap: anywhere; }   /* sul telefono va a capo, mai tagliato */ .b-v { font-variant-numeric: tabular-nums; font-weight: 600; }
   .b-v.neg { color: var(--ko); }
+  /* 1.4 pannello Incasso: colori dei tipi (contanti verde, POS azzurro, non diviso grigio) */
+  .t-con { --t: #12a84a; } .t-pos { --t: #1a7cf0; } .t-alt { --t: #9097a3; }
+  [data-tema="scuro"] .t-con { --t: #30d158; } [data-tema="scuro"] .t-pos { --t: #409cff; }
+  .inc-card { padding: 16px; }
+  .inc-cifra { font-size: 2.1rem; font-weight: 700; letter-spacing: -.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .inc-sotto { margin-top: 2px; color: var(--ink2); font-size: .9rem; }
+  .inc-barra { display: flex; gap: 3px; height: 12px; margin-top: 14px; border-radius: 99px; overflow: hidden; background: var(--campo); }
+  .inc-barra i { flex-basis: 0; background: var(--t); }
+  .inc-tipi { display: grid; gap: 8px; margin-top: 14px; }
+  .inc-tipo { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 10px; padding: 10px 14px;
+              border-radius: var(--r2); background: color-mix(in srgb, var(--t) 13%, transparent); border-left: 4px solid var(--t); }
+  .inc-tipo b { grid-row: span 2; font-size: 1.25rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .inc-et { display: flex; align-items: center; gap: 6px; font-size: .85rem; font-weight: 600; color: var(--t); }
+  .inc-et i, .inc-h i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--t); }
+  .inc-pc { color: var(--ink2); font-size: .8rem; }
+  .inc-r { display: grid; grid-template-columns: minmax(0, 1fr) 4.4em 4.4em 4.6em; align-items: center; gap: 4px 8px;
+           min-height: 46px; padding: 6px 14px; border-bottom: 1px solid var(--sep); font-variant-numeric: tabular-nums;
+           font-size: .92rem; text-align: right; cursor: pointer; }
+  .inc-r > :first-child { text-align: left; line-height: 1.2; }
+  @supports (grid-template-columns: subgrid) {   /* colonne allineate su tutte le righe, larghe quanto serve */
+    .inc-tab { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; }
+    .inc-tab > * { grid-column: 1 / -1; }
+    .inc-r { grid-template-columns: subgrid; }
+  }
+  .inc-r > :not(:first-child) { white-space: nowrap; }
+  .inc-r .t-con, .inc-r .t-pos { color: var(--t); font-weight: 500; }
+  .inc-r b { font-weight: 700; }
+  .inc-h { min-height: 34px; color: var(--ink2); font-size: .74rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; cursor: default; }
+  .inc-h span { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+  .inc-h span:first-child { justify-content: flex-start; }
+  .inc-h .t-con, .inc-h .t-pos { color: var(--ink2); }
+  .inc-nd { grid-column: 2 / 4; color: var(--ink2); font-size: .82rem; font-style: italic; }
   .b-t { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: var(--campo); overflow: hidden; }
   .b-t i { display: block; height: 100%; border-radius: 99px; background: var(--acc); }
   .puntini { display: flex; justify-content: center; gap: 6px; margin: 2px 0 18px; }
@@ -162,9 +194,10 @@
   .ico-b { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; padding: 0; border: 0;
            background: none; color: var(--ink); font: inherit; font-size: .82rem; font-weight: 500; text-align: center;
            cursor: pointer; -webkit-tap-highlight-color: transparent; }
-  .ico-n { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .ico-n { max-width: 100%; line-height: 1.2; overflow-wrap: break-word; hyphens: auto; }   /* due righe invece dei puntini */
+  @media (max-width: 359px) { .icone { grid-template-columns: repeat(3, minmax(0, 1fr)); } }   /* telefoni stretti: parole intere */
   /* riquadro di vetro colorato: sfumatura dall'alto, riflesso in cima, bordo chiaro; simbolo bianco */
-  .ico-c { position: relative; display: grid; place-items: center; width: 62px; height: 62px; border-radius: 15px;
+  .ico-c { position: relative; display: grid; place-items: center; width: min(62px, 100%); aspect-ratio: 1; border-radius: 15px;
            background: linear-gradient(180deg, var(--c1), var(--c2));
            box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 -2px 6px rgba(0,0,0,.10), 0 4px 12px color-mix(in srgb, var(--c2) 35%, transparent);
            transition: transform .15s; }
@@ -417,7 +450,7 @@ var SCHEDE = {   // tutte le schede: ogni ruolo può accenderne altre da ⚙️
                    'Niente da controllare', n || 'Controlla la bolla, poi tocca l\'arrivo e scegli com\'è andata.'); } },
   inArrivo:      { t: 'Merce in arrivo', f: function (t, n) { return arrivi(t, inViaggio, 'Nessun ordine in arrivo', n, perArrivo); } },
   daOrdinare:    { t: 'Da ordinare', f: function (t, n) { return daOrdinare(t, n || (puo('ordine') ?
-                   'Tocca un prodotto per segnarlo «🟢 Ordinato». Per l\'arrivo usa «＋ Ordine» in basso.' : '')); } },
+                   'Tocca un prodotto per segnarlo «🟢 Ordinato».' : '')); } },
   piuChiesti:    { t: 'Più chiesti, non c\'erano', f: function (t, n) { return piuChiesti(t, 7); } },
   arrivata:      { t: 'Merce arrivata (ultimi 7 giorni)', f: function (t, n) { return arrivi(t, function (a) {
                    return daScaffale(a) && (!a.scaffali || TOCCATE['scaffali|' + a.k]); },
@@ -444,9 +477,14 @@ var STATI = ['🟡 Ordinato', '🔵 Arrivato, da controllare', '🟢 Controllato
 var ORDINE = ['🟡 Da ordinare', '🟢 Ordinato', '⚪ Non si ordina'];
 var PUO = {
   dipendenti: { piu: ['mancanza', 'finito', 'incasso'], visto: 1, scaffali: 1, stati: STATI.slice(1) },
-  titolare:   { piu: ['ordine', 'mancanza'], visto: 1, stati: STATI, ordine: 1, scaffali: 1, fattura: 1 }
+  titolare:   { piu: ['incassoT', 'fattura'], visto: 1, stati: STATI, ordine: 1, scaffali: 1, fattura: 1 }
 };
-var PIU = { finito: 'Finito', mancanza: 'Mancanza', ordine: 'Ordine', incasso: 'Incasso' };
+var PIU = { finito: 'Finito', mancanza: 'Mancanza', ordine: 'Ordine', incasso: 'Incasso', incassoT: 'Incasso', fattura: 'Fattura' };
+/* Tasti del titolare (1.4): aprono i fogli della Situazione (incasso di oggi, nuova fattura fornitore). */
+function piuTitolare(chiave) {
+  if (!SIT_T) { FOGLIO = null; apriFoglio('Un attimo', '<p class="piede">Sto ancora leggendo Rendicontazione e Scadenziario: riprova fra qualche secondo.</p>'); return; }
+  foglioModifica(chiave === 'inc' ? 'inc:' + SIT_T.oggi : 'fat:fornitori:nuova');
+}
 function puo(x) { var r = ruolo(); return r ? (PUO[r.id] || {})[x] : null; }
 function titolare() { return RUOLO === 'titolare'; }
 
@@ -488,7 +526,7 @@ function cambiaImp(r, fn) { var x = impRuolo(r); fn(x); IMP.ruoli[r.id] = x; sal
 /* Ruolo fisso: FISSO è il ruolo di questo telefono (scelto la prima volta). RUOLO è la pagina aperta: diversa da FISSO
    solo dopo il PIN del titolare. PIN_T (PIN del titolare): sul telefono del titolare resta salvato (dpPinT, v12: aggiornando
    la app non si esce, si esce solo da ⚙︎ → Esci); su un telefono del personale resta solo in memoria. */
-var VERSIONE = '1.3';   // versione della app (1.0 = online dal 4 dic): +0.1 a ogni pubblicazione (HANDOFF «Versioni»)
+var VERSIONE = '1.4';   // versione della app (1.0 = online dal 4 dic): +0.1 a ogni pubblicazione (HANDOFF «Versioni»)
 var FISSO = localStorage.getItem('dpRuolo') || '', PIN_T = '', CASSA_T = null;
 if (/^(magazzino|negozio|cassa)$/.test(FISSO)) { FISSO = 'dipendenti'; localStorage.setItem('dpRuolo', FISSO); }   // v13
 else if (FISSO === 'pagamenti') { FISSO = ''; localStorage.removeItem('dpRuolo'); localStorage.removeItem('dpCodice'); }
@@ -609,7 +647,7 @@ function spunta(campo, r, k, gia) {
 function mancanzeOggi(titolo) {
   var l = DATI.mancanze.filter(function (m) { return m.data === DATI.oggi; });
   return scheda(titolo, l.map(function (m) { return riga(m.prodotto, esc(m.volte || '1 volta'), '', m.foto); }),
-    'Ancora nessuna', 'Per scriverne una tocca «＋ Mancanza» in basso.');
+    'Ancora nessuna', (puo('piu') || []).indexOf('mancanza') >= 0 ? 'Per scriverne una tocca «＋ Mancanza» in basso.' : '');
 }
 function daOrdinare(titolo, nota) {
   var l = DATI.sottoscorta.filter(function (s) { return /Da ordinare/.test(s.ordine) || !s.ordine; }).sort(perData);
@@ -751,6 +789,44 @@ function iconeSchede() {   // le schede accese del titolare (tranne la situazion
     return [s[0], x[0], 's', x[1], n, x[2]];
   });
 }
+/* 1.4: pannello Incasso a card. Ogni tipo ha il suo colore ovunque: contanti verde, POS e carte azzurro,
+   non diviso (incasso scritto senza contanti/POS) grigio. Sotto, i giorni in una tabella dentro una card. */
+var TIPI_INC = [['con', 'Contanti'], ['pos', 'POS e carte'], ['alt', 'Non diviso']];
+function tipiInc(x) {
+  var con = x.contanti || 0, pos = x.pos || 0;
+  return { con: con, pos: pos, alt: Math.max(0, (x.incasso || 0) - con - pos) };
+}
+function pannelloIncasso(rd, q, p, mese, scorso) {
+  var t = tipiInc(q), tot = q.incasso || 0;
+  function pc(v) { return tot ? Math.round(v / tot * 100) : 0; }
+  var tipi = TIPI_INC.filter(function (k) { return k[0] !== 'alt' || t.alt >= 1; });
+  var barra = '<div class="inc-barra" role="img" aria-label="' + tipi.map(function (k) { return k[1] + ' ' + pc(t[k[0]]) + '%'; }).join(', ') + '">' +
+    tipi.map(function (k) { return t[k[0]] > 0 ? '<i class="t-' + k[0] + '" style="flex-grow:' + t[k[0]].toFixed(2) + '"></i>' : ''; }).join('') + '</div>';
+  var tiles = '<div class="inc-tipi">' + tipi.map(function (k) {
+    return '<div class="inc-tipo t-' + k[0] + '"><span class="inc-et"><i></i>' + k[1] + '</span>' +
+      '<b>' + euro(t[k[0]]) + '</b><span class="inc-pc">' + pc(t[k[0]]) + '% del mese</span></div>';
+  }).join('') + '</div>';
+  var conf = (p ? riga(scorso + ', fino al ' + rd.fino, 'stessi giorni', euro(p.incasso)) : '') +
+    (rd.totaleScorso ? riga(scorso + ' intero', '', euro(rd.totaleScorso.incasso)) : '') +
+    (q.fiscale > 0 ? riga('Con scontrino o fattura', 'nel mese', euro(q.fiscale)) : '');
+  var testa = '<div class="inc-r inc-h"><span>Giorno</span><span class="t-con"><i></i>Contanti</span><span class="t-pos"><i></i>POS</span><span>Totale</span></div>';
+  var righe = rd.ultimi.map(function (r) {
+    var x = tipiInc(r), diviso = x.con || x.pos;
+    return '<div class="inc-r premibile" role="button" tabindex="0" data-mod="inc:' + r.data + '"><span class="inc-g">' + quando(r.data) + '</span>' +
+      (diviso ? '<span class="t-con">' + euro(x.con) + '</span><span class="t-pos">' + euro(x.pos) + '</span>'
+              : '<span class="inc-nd">non diviso</span>') +
+      '<b>' + euro(r.incasso) + '</b></div>';
+  }).join('');
+  return '<section class="sez" id="sz-incasso-mese"><h2 class="sez-t">Incasso di ' + esc(mese) + '</h2>' +
+      '<div class="gruppo inc-card"><div class="inc-tot"><div class="inc-cifra">' + euro(tot) + '</div>' +
+      '<div class="inc-sotto">' + q.giorni + (q.giorni === 1 ? ' giorno scritto' : ' giorni scritti') +
+      (q.giorni ? ' · media ' + euro(tot / q.giorni) + ' al giorno' : '') + '</div>' + barra + '</div>' + tiles + '</div></section>' +
+    (conf ? sezione('Confronto', conf) : '') +
+    '<section class="sez" id="sz-giorni-inc"><h2 class="sez-t">Giorno per giorno</h2><div class="gruppo inc-tab">' + testa +
+      (righe || '<div class="inc-r"><span class="inc-nd">Nessun giorno scritto</span></div>') +
+      riga('Scrivi o correggi un giorno…', '', '', null, '', 'data-mod="inc:"') + '</div>' +
+      '<p class="piede">Dalla Rendicontazione. Tocca un giorno per correggerlo.</p></section>';
+}
 function graficoSit(serie) {   // barre dei giorni del mese; l'ultima piena, linea tratteggiata = media
   var v = (serie || []).filter(function (x) { return x.incasso > 0; });
   if (v.length < 2) return '<span class="graf vuoto">Il grafico arriva dopo due giorni scritti.</span>';
@@ -847,14 +923,7 @@ function mostraSituazione(s) {
     var diff = p && p.incasso ? Math.round((q.incasso - p.incasso) / p.incasso * 100) : null;
     var pill = diff === null ? '' : '<span class="diff ' + (diff >= 0 ? 'su">▲ +' : 'giu">▼ ') + diff + '% su ' + scorso + '</span>';
     carte.push(cartaSit('incasso', 'Incasso di ' + mese, euro(q.incasso), pill, graficoSit(rd.serie)));
-    dett.incasso = sezione('Incasso di ' + mese,
-      riga(m(rd.meseScorso) + ', fino al ' + rd.fino, 'stessi giorni', p ? euro(p.incasso) : 'nessun dato') +
-      riga('Contanti', '', euro(q.contanti)) + riga('POS e carte', '', euro(q.pos)) +
-      riga('Media al giorno', q.giorni + (q.giorni === 1 ? ' giorno scritto' : ' giorni scritti'), q.giorni ? euro(q.incasso / q.giorni) : '—') +
-      (rd.totaleScorso ? riga(m(rd.meseScorso) + ' intero', '', euro(rd.totaleScorso.incasso)) : '') +
-      rd.ultimi.map(function (r) { return riga(quando(r.data), 'contanti ' + euro(r.contanti) + ' · POS ' + euro(r.pos), euro(r.incasso), null, '', 'data-mod="inc:' + r.data + '"'); }).join('') +
-      riga('Scrivi o correggi un giorno…', '', '', null, '', 'data-mod="inc:"'),
-      'Dalla Rendicontazione. Tocca un giorno per correggerlo.') + proposteCassa(s);
+    dett.incasso = pannelloIncasso(rd, q, p, mese, m(rd.meseScorso)) + proposteCassa(s);
   }
   if (sc) {
     var sa = sc.saldo, tot = (sa.intesa || 0) + (sa.bcc || 0);
@@ -2132,7 +2201,8 @@ document.addEventListener('click', function (e) {
     if (nn) { INV.nomi[d.invNome] = nn; INV.nuoviNomi[d.invNome] = nn; invSalva(); invLista(); invPresto(); } }
   else if (t.id === 'invAggiungi') { invAMano(); }
   else if (t.id === 'invFine') { chiudiFoglio(); disegna(); }
-  else if (d.piu) { ({ finito: foglioFinito, mancanza: foglioMancanza, ordine: foglioOrdine, incasso: foglioIncasso })[d.piu](); }
+  else if (d.piu) { ({ finito: foglioFinito, mancanza: foglioMancanza, ordine: foglioOrdine, incasso: foglioIncasso,
+    incassoT: function () { piuTitolare('inc'); }, fattura: function () { piuTitolare('fat'); } })[d.piu](); }
   else if (t.id === 'chiudi') { chiudiFoglio(); }
   else if (t.id === 'salva') { salvaFoglio(); }
   else if (d.volte) { FOGLIO.volte = d.volte; t.parentNode.outerHTML = segmentiVolte(); }
