@@ -351,6 +351,7 @@
   .prendi-foto .testo { color: var(--acc); font-weight: 600; }
   .esito { min-height: 1.4em; margin-top: 10px; font-size: .95rem; font-weight: 600; text-align: center; color: var(--ink2); }
   .esito.ok { color: var(--ok); } .esito.ko { color: var(--ko); }
+  .ag-tipo { font-weight: 600; } .ag-chiamata { color: var(--acc); } .ag-tardi { color: var(--ko); font-weight: 600; }
   .capsula:disabled { opacity: .5; }
   .riassunto { padding: 12px 16px; }
 
@@ -526,7 +527,7 @@ function cambiaImp(r, fn) { var x = impRuolo(r); fn(x); IMP.ruoli[r.id] = x; sal
 /* Ruolo fisso: FISSO è il ruolo di questo telefono (scelto la prima volta). RUOLO è la pagina aperta: diversa da FISSO
    solo dopo il PIN del titolare. PIN_T (PIN del titolare): sul telefono del titolare resta salvato (dpPinT, v12: aggiornando
    la app non si esce, si esce solo da ⚙︎ → Esci); su un telefono del personale resta solo in memoria. */
-var VERSIONE = '1.4';   // versione della app (1.0 = online dal 4 dic): +0.1 a ogni pubblicazione (HANDOFF «Versioni»)
+var VERSIONE = '1.5';   // versione della app (1.0 = online dal 4 dic): +0.1 a ogni pubblicazione (HANDOFF «Versioni»)
 var FISSO = localStorage.getItem('dpRuolo') || '', PIN_T = '', CASSA_T = null;
 if (/^(magazzino|negozio|cassa)$/.test(FISSO)) { FISSO = 'dipendenti'; localStorage.setItem('dpRuolo', FISSO); }   // v13
 else if (FISSO === 'pagamenti') { FISSO = ''; localStorage.removeItem('dpRuolo'); localStorage.removeItem('dpCodice'); }
@@ -761,12 +762,14 @@ var SIMBOLI = {   // disegnati per questa app (24×24, tratto bianco): niente ma
   cassaOggi: '<ellipse cx="12" cy="6.5" rx="7" ry="2.8"/><path d="M5 6.5v5c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-5M5 11.5v5c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-5"/>',
   scheda: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 12.5h8M8 16h5"/>',
   anni: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 9.5h16M8.5 3v4M15.5 3v4M8 13.5h2M14 13.5h2M8 16.5h2M14 16.5h2"/>',
+  agenda: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m9 14.5 2 2 4-4"/>',
   venduti: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7"/>'
 };
 var SIT_GRUPPI = [   // [id, nome, tipo d/s/p, colore, pallino?]; Negozio = le schede accese, nel loro ordine
   ['Soldi', [['incasso', 'Incasso', 'd', 'verde'], ['banca', 'Banca', 'd', 'indaco'], ['pagare', 'Da pagare', 'd', 'rosso', 1], ['incassare', 'Da incassare', 'd', 'viola'],
              ['anni', 'Anni passati', 'd', 'arancio']]],
   ['Negozio', []],
+  ['Ricorda', [['agenda', 'Agenda', 'd', 'azzurro', 1]]],   // 1.5: promemoria del titolare, solo sul telefono
   ['Presto', [['cassa', 'Registratore', 'p', 'grigio'], ['ecommerce', 'E-commerce', 'p', 'grigio'], ['venduti', 'Più venduti', 'p', 'grigio']]]
 ];
 var SIT_SCHEDE = {   // scheda → [nome breve, colore, simbolo, pallino?]; le altre: nome della scheda, simbolo generico
@@ -886,7 +889,74 @@ function segnali(s) {
       manca.length === 1 ? 'Incasso da scrivere: ' + quando(manca[0]) : manca.length + ' giorni senza incasso',
       (manca.length > 1 ? manca.slice(-4).map(quando).join(', ') + (manca.length > 4 ? '…' : '') + ' · ' : '') + 'nella Rendicontazione', 'incasso']);
   }
+  var ag = agDaGuardare(oggi), agAltri = ag.slice(3);   // al massimo 3, poi una riga sola: non copre soldi e scadenze
+  ag.slice(0, 3).forEach(function (x) {
+    l.push([x.data < oggi ? 'ko' : 'att', AG_TIPI[x.tipo] + ': ' + x.testo, x.data < oggi ? 'era per ' + agQuando(x) : agQuando(x), 'agenda']);
+  });
+  if (agAltri.length) l.push([agAltri.some(function (x) { return x.data < oggi; }) ? 'ko' : 'att',
+    agAltri.length === 1 ? 'Un altro promemoria' : 'Altri ' + agAltri.length + ' promemoria', 'di oggi o non ancora fatti', 'agenda']);
   return l.filter(function (x) { return x[0] === 'ko'; }).concat(l.filter(function (x) { return x[0] !== 'ko'; }));
+}
+/* ---------- Agenda del titolare (1.5, 20 dic 2026) ----------
+   Impegni, chiamate e note salvati SOLO su questo telefono (localStorage «dpAgenda»): il server non li vede.
+   Quelli di oggi e i non fatti dei giorni passati vanno in «Da guardare» e nel pallino dell'icona. */
+var AG_TIPI = { impegno: 'Impegno', chiamata: 'Chiamata', nota: 'Nota' };
+var AG = (function () { try { var a = JSON.parse(localStorage.getItem('dpAgenda')); return Array.isArray(a) ? a.filter(agValido) : []; } catch (e) { return []; } })();
+function agValido(x) { return !!(x && x.id && x.testo && Object.prototype.hasOwnProperty.call(AG_TIPI, x.tipo)); }   // una voce rovinata non deve bloccare la Situazione
+function agSalva() { try { localStorage.setItem('dpAgenda', JSON.stringify(AG)); return true; } catch (e) { return false; } }
+function agChiave(x) { return x.data ? x.data + ' ' + (x.ora || '99:99') : '9999'; }   // senza giorno in fondo, senza ora a fine giornata
+function agOrdina(a, b) { return agChiave(a).localeCompare(agChiave(b)); }
+function agQuando(x) { return x.data ? quando(x.data) + (x.ora ? ', ' + x.ora : '') : 'senza giorno'; }
+function agDaGuardare(oggi) { return AG.filter(function (x) { return !x.fatto && x.data && x.data <= oggi; }).sort(agOrdina); }
+function htmlAgenda(oggi) {
+  var aperti = AG.filter(function (x) { return !x.fatto; }).sort(agOrdina);
+  var fatti = AG.filter(function (x) { return x.fatto; }).sort(function (a, b) { return String(b.fatto).localeCompare(String(a.fatto)); }).slice(0, 10);
+  function r(x) {
+    var tardi = !x.fatto && x.data && x.data < oggi;
+    return riga(x.testo, '<span class="ag-tipo ag-' + x.tipo + '">' + AG_TIPI[x.tipo] + '</span> · ' +
+      (tardi ? '<span class="ag-tardi">' + agQuando(x) + '</span>' : agQuando(x)) + (x.fatto ? ' · fatto ' + quando(x.fatto) : ''),
+      '', null, '', 'data-ag="' + x.id + '"');
+  }
+  return sezione('Agenda', aperti.map(r).join('') + riga('Aggiungi un promemoria…', '', '', null, '', 'data-ag="nuovo"'),
+      'Salvata solo su questo telefono. Tocca un promemoria per cambiarlo o segnarlo fatto.', aperti.length, 'sz-agenda') +
+    (fatti.length ? sezione('Fatti di recente', fatti.map(r).join(''), '', null, 'sz-agenda-fatti') : '');
+}
+function foglioAgenda(id) {
+  var x = AG.filter(function (a) { return a.id === id; })[0], oggi = (SIT_T || DATI).oggi;
+  if (id !== 'nuovo' && !x) return;
+  FOGLIO = { tipo: 'agenda', id: x ? x.id : '', t: x ? x.tipo : 'impegno' };
+  apriFoglio(x ? AG_TIPI[x.tipo] : 'Nuovo promemoria',
+    campo('Cosa', '<textarea class="scritto" id="agTesto" maxlength="200" placeholder="es. Chiamare il fornitore per l\'ordine" aria-label="Cosa">' +
+      esc(x ? x.testo : '') + '</textarea>') +
+    campo('Tipo', '<div id="agTipi">' + segmenti('ag-tipo', AG_TIPI, FOGLIO.t) + '</div>') +
+    campo('Giorno', '<input class="scritto" id="agG" type="date" value="' + esc(x ? x.data || '' : oggi) + '">', 'Senza giorno resta in fondo alla lista.') +
+    campo('Ora', '<input class="scritto" id="agO" type="time" value="' + esc(x ? x.ora || '' : '') + '">', 'Facoltativa.') +
+    piedeFoglio(x ? 'Salva le modifiche' : 'Aggiungi') +
+    (x ? (x.fatto ? bottoneAg('riapri', 'Riapri: non è fatto') : bottoneAg('fatto', 'Segna fatto', '')) + bottoneAg('togli', 'Cancella…', 'via') : ''));
+  if (!x) setTimeout(function () { if ($('agTesto')) $('agTesto').focus(); }, 50);
+}
+function bottoneAg(az, testo, cl) { return '<button class="capsula ' + (cl == null ? 'secondo' : cl) + '" data-ag-az="' + az + '">' + testo + '</button>'; }
+function salvaAgenda(f, az) {
+  if (!f || f.tipo !== 'agenda') return;
+  var prima = JSON.stringify(AG), x = AG.filter(function (a) { return a.id === f.id; })[0], oggi = (SIT_T || DATI).oggi;
+  if (az === 'togli') {
+    if (!x || !confirm('Cancello «' + x.testo + '»?')) return;
+    AG = AG.filter(function (a) { return a !== x; });
+  } else if (az === 'fatto' || az === 'riapri') {
+    if (!x) return; x.fatto = az === 'fatto' ? oggi : '';
+  } else {
+    var t = $('agTesto').value.trim().replace(/\s+/g, ' '), g = $('agG').value, o = $('agO').value;
+    if (!t) { esito('Scrivi cosa ricordare.', 'ko'); $('agTesto').focus(); return; }
+    if (g && !isData(g)) { esito('Il giorno non va bene.', 'ko'); return; }
+    if (o && !g) { esito('Con l\'ora serve anche il giorno.', 'ko'); return; }
+    if (!x) { x = { id: nuovoId(), fatto: '' }; AG.push(x); }
+    x.testo = t.slice(0, 200); x.tipo = AG_TIPI[f.t] ? f.t : 'impegno'; x.data = g; x.ora = /^\d\d:\d\d$/.test(o) ? o : '';
+  }
+  AG = AG.filter(function (a) { return !a.fatto || giorni(a.fatto, oggi) <= 60; });   // i fatti spariscono dopo 2 mesi
+  if (!agSalva()) { AG = JSON.parse(prima); esito('Non riesco a salvare su questo telefono: memoria piena o bloccata.', 'ko'); return; }
+  chiudiFoglio();
+  if ($('agSola')) $('agSola').innerHTML = htmlAgenda(oggi);
+  if (SIT_T) { var y = scrollY; SIT_APERTO = 'agenda'; mostraSituazione(SIT_T); scrollTo(0, y); }
 }
 function htmlSegnali(l) {
   if (!l.length) l = [['ok', 'Tutto in ordine', 'Niente da guardare adesso.', '']];
@@ -984,6 +1054,7 @@ function mostraSituazione(s) {
         return riga(String(a.anno), n < 12 ? 'solo ' + n + ' mesi scritti' : '', totA(a.mesi) === null ? '—' : euro(totA(a.mesi)));
       }).join(''), 'Dal primo foglio (riepilogo) dello Scadenziario di ogni anno.');
   }
+  dett.agenda = htmlAgenda(s.oggi); pall.agenda = agDaGuardare(s.oggi).length;
   SIT_DETT = dett;
   if (!dett[SIT_APERTO]) SIT_APERTO = '';
   SIT_GRUPPI[1][1] = iconeSchede();
@@ -1030,6 +1101,8 @@ function chiediSituazione(pin) {
   }).withFailureHandler(function () {
     var el = $('erroreSit') || ($('situazione') && $('situazione').querySelector('.nome'));
     if (el) el.textContent = 'Non riesco a collegarmi. Tocca ⟳ in alto.';
+    if (PIN_T && $('situazione') && !$('agSola'))   // l'agenda è sul telefono: si vede anche se i Fogli non rispondono
+      $('situazione').insertAdjacentHTML('beforeend', '<div id="agSola">' + htmlAgenda(DATI.oggi) + '</div>');
   }).getSituazione(pin, fresco);
 }
 /* PIN del titolare: il server lo controlla (con il blocco dopo 8 tentativi), poi resta in memoria finché la app è aperta. */
@@ -1896,6 +1969,7 @@ function salvaFoglio() {
   var f = FOGLIO; if (!f || ($('salva') && $('salva').disabled)) return;
   if (f.tipo === 'pinT') return salvaAccesso(f);
   if (f.tipo === 'mod') return salvaModifica(f, f.azione);
+  if (f.tipo === 'agenda') return salvaAgenda(f, 'salva');
   var pin = pinDalCampo();
   if (!pin) { $('bloccoPin').hidden = false; $('pinP').focus(); esito(conT() ? 'Scrivi il PIN del titolare.' : 'Scrivi il codice.', 'ko'); return; }
   if (f.tipo === 'pin') { ricordaPin(pin); chiudiFoglio(); if (f.poi) f.poi(); return; }
@@ -2173,11 +2247,14 @@ function invChiudi() { if (INV_SC) { INV_SC.chiudi(); INV_SC = null; } if (invIn
 
 /* ---------- tocchi ---------- */
 document.addEventListener('click', function (e) {
-  var t = e.target.closest('button,#zoom,#velo,[data-arrivo],[data-scorta],[data-mail],[data-sit],[data-mod]'); if (!t) return;
+  var t = e.target.closest('button,#zoom,#velo,[data-arrivo],[data-scorta],[data-mail],[data-sit],[data-mod],[data-ag]'); if (!t) return;
   var r = ruolo(), d = t.dataset;
   if (t.id === 'velo') { if (e.target === t) chiudiFoglio(); return; }   // tocco fuori dal foglio = Annulla
   if (d.ruolo) { RUOLO = d.ruolo; vai('ruolo'); }
   else if (d.mod) { foglioModifica(d.mod); }
+  else if (d.ag) { foglioAgenda(d.ag); }
+  else if (d.agAz) { salvaAgenda(FOGLIO, d.agAz); }
+  else if (d.agTipo) { FOGLIO.t = d.agTipo; $('agTipi').innerHTML = segmenti('ag-tipo', AG_TIPI, FOGLIO.t); }
   else if (d.modAz) { salvaModifica(FOGLIO, d.modAz); }
   else if (d.modBanca) { FOGLIO.banca = d.modBanca; $('modBanche').innerHTML = segmenti('mod-banca', { SP: 'Intesa (sp)', BCC: 'BCC' }, FOGLIO.banca); }
   else if (d.sit) { apriSit(d.sit); if (!t.classList.contains('ico-b') && !SIT_APERTO) apriSit(d.sit); }   // card e segnali aprono sempre
